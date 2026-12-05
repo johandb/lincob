@@ -1,0 +1,96 @@
+%{
+#include "ast.h"
+#include "cobol.tab.h"
+#include <string.h>
+#include <stdlib.h>
+%}
+
+%option caseless noyywrap nounput noinput yylineno
+
+%%
+
+"ENVIRONMENT"       { return ENVIRONMENT; }
+"INPUT-OUTPUT"      { return INPUT_OUTPUT; }
+"FILE-CONTROL"      { return FILE_CONTROL; }
+"SELECT"            { return SELECT; }
+"ASSIGN"            { return ASSIGN; }
+"ORGANIZATION"      { return ORGANIZATION; }
+"IS"                { return IS; }
+"LINE"              { return LINE; }
+"SEQUENTIAL"        { return SEQUENTIAL; }
+"FILE"              { return FILE_KW; }
+"FD"                { return FD; }
+"OPEN"              { return OPEN; }
+"OUTPUT"            { return OUTPUT; }
+"EXTEND"            { return EXTEND; }
+"INPUT"             { return INPUT; }
+"READ"              { return READ; }
+"WRITE"             { return WRITE; }
+"CLOSE"             { return CLOSE; }
+"AT"                { return AT; }
+"END"               { return END_KW; }
+"NOT"               { return NOT; }
+"END-READ"          { return END_READ; }
+
+"IDENTIFICATION"    { return IDENTIFICATION; }
+"DIVISION"          { return DIVISION; }
+"PROGRAM-ID"        { return PROGRAM_ID; }
+"DATA"              { return DATA; }
+"WORKING-STORAGE"   { return WORKING_STORAGE; }
+"SECTION"           { return SECTION; }
+"PIC"|"PICTURE"     { return PIC; }
+"VALUE"             { return VALUE; }
+"PROCEDURE"         { return PROCEDURE; }
+"DISPLAY"           { return DISPLAY; }
+"MOVE"              { return MOVE; }
+"TO"                { return TO; }
+"ADD"               { return ADD; }
+"SUBTRACT"          { return SUBTRACT; }
+"FROM"              { return FROM; }
+"MULTIPLY"          { return MULTIPLY; }
+"BY"                { return BY; }
+"DIVIDE"            { return DIVIDE; }
+"INTO"              { return INTO; }
+"GIVING"            { return GIVING; }
+"IF"                { return IF; }
+"THEN"              { /* Optioneel in COBOL, mag genegeerd worden */ }
+"ELSE"              { return ELSE; }
+"END-IF"            { return END_IF; }
+"AND"               { return AND; }
+"OR"                { return OR; }
+"PERFORM"           { return PERFORM; }
+"UNTIL"             { return UNTIL; }
+"END-PERFORM"       { return END_PERFORM; }
+"STOP"              { return STOP; }
+"RUN"               { return RUN; }
+"COMPUTE"           { return COMPUTE; }
+
+">="                { return GE; }
+"<="                { return LE; }
+"<>"|"!="           { return NE; }
+"="                 { return EQ; }
+">"                 { return GT; }
+"<"                 { return LT; }
+
+\"[^\"]*\"          { yylval.str = strdup(yytext); return STRING_LITERAL; }
+-?[0-9]+\.[0-9]+    { yylval.str = strdup(yytext); return DEC_LITERAL; }
+-?[0-9]+            { yylval.num = atoi(yytext); return NUMBER; }
+
+"+"                 { return PLUS; }
+"-"                 { return MINUS; }
+"*"                 { return MUL; }
+"/"                 { return DIV; }
+"("                 { return LPAREN; }
+")"                 { return RPAREN; }
+
+S?[9XZ](\([0-9]+\)|[9XZ])*(\.[9Z](\([0-9]+\)|[9Z])*)?(V9(\([0-9]+\)|9*))? { 
+    yylval.str = strdup(yytext); 
+    return PIC_PATTERN; 
+}
+[A-Z0-9-]+          { yylval.str = strdup(yytext); return IDENTIFIER; }
+
+"."                 { return DOT; }
+[ \t\r\n]+          { /* Negeer witruimte */ }
+.                   { printf("Onbekend teken: %s\n", yytext); }
+
+%%

@@ -1,0 +1,159 @@
+#ifndef AST_H
+#define AST_H
+
+#include <stdio.h>
+
+/* 1. Expressie-types en struct voor COMPUTE */
+typedef enum {
+    EXPR_NUM,
+    EXPR_DEC,
+    EXPR_VAR,
+    EXPR_BINOP
+} ExprType;
+
+typedef struct ExprNode {
+    ExprType type;
+    union {
+        int num;
+        char *dec_str;
+        char var_name[64];
+        struct {
+            char op;
+            struct ExprNode *left;
+            struct ExprNode *right;
+        } binop;
+    } data;
+} ExprNode;
+
+/* 2. Statement-types voor de AST */
+typedef enum {
+    NODE_DISPLAY_STR,
+    NODE_DISPLAY_VAR,
+    NODE_MOVE_NUM,
+    NODE_MOVE_STR,
+    NODE_MOVE_DEC,
+    NODE_MOVE_VAR,
+    NODE_ADD_NUM,
+    NODE_SUB_NUM,
+    NODE_MUL_NUM,
+    NODE_DIV_NUM,
+    NODE_COMPUTE,
+    NODE_IF,
+    NODE_PERFORM_UNTIL,
+    NODE_PERFORM_PARA,
+    NODE_PARAGRAPH,
+    NODE_OPEN_FILE,
+    NODE_WRITE_RECORD,
+    NODE_READ_FILE,
+    NODE_CLOSE_FILE,
+    NODE_STOP_RUN
+} NodeType;
+
+/* 3. Voorwaarden voor IF en PERFORM UNTIL (met AND / OR ondersteuning) */
+typedef enum {
+    COND_SIMPLE,
+    COND_AND,
+    COND_OR
+} CondType;
+
+typedef enum {
+    OP_NUM,
+    OP_DEC,
+    OP_STR,
+    OP_VAR
+} OperandType;
+
+typedef struct Condition {
+    CondType type;
+    /* Voor COND_SIMPLE */
+    char left_var[64];
+    char op[4];          /* "==", ">", "<", ">=", "<=", "!=" */
+    OperandType right_type;
+    int right_num;
+    char *right_dec;
+    char *right_str;
+    char right_var[64];
+    /* Voor COND_AND / COND_OR */
+    struct Condition *left;
+    struct Condition *right;
+} Condition;
+
+/* 4. De hoofd-node van de Abstract Syntax Tree */
+typedef struct ASTNode {
+    NodeType type;
+    struct ASTNode *next;
+
+    union {
+        char *str_val;
+        struct { char var_name[64]; } display_var;
+        struct { char var_name[64]; int num; } move_num;
+        struct { char var_name[64]; char *str; } move_str;
+        struct { char var_name[64]; char *dec_str; } move_dec;
+        struct { char src_var[64]; char dest_var[64]; } move_var;
+        struct { char var_name[64]; int num; } add_num;
+        struct {
+            char target_var[64];
+            struct ExprNode *expr;
+        } compute_stmt;
+        struct {
+            Condition *cond;
+            struct ASTNode *then_branch;
+            struct ASTNode *else_branch;
+        } if_stmt;
+        struct {
+            Condition *cond;
+            struct ASTNode *body;
+        } perform_stmt;
+        struct { char para_name[64]; } perform_para;
+        struct {
+            char name[64];
+            struct ASTNode *body;
+        } paragraph;
+        struct { char file_name[64]; char mode[8]; } open_file;
+        struct { char record_var[64]; } write_record;
+        struct {
+            char file_name[64];
+            struct ASTNode *at_end_branch;
+            struct ASTNode *not_at_end_branch;
+        } read_file;
+        struct { char file_name[64]; } close_file;
+    } data;
+} ASTNode;
+
+/* 5. Hulpfunctie voor decimale schaling (ook gebruikt in cobol.y) */
+long long parse_scaled_decimal(const char *dec_str, int target_scale);
+
+/* 6. Functie-declaraties voor AST-constructie */
+ExprNode* new_expr_num(int num);
+ExprNode* new_expr_dec(char *dec_str);
+ExprNode* new_expr_var(const char *var_name);
+ExprNode* new_expr_binop(char op, ExprNode *left, ExprNode *right);
+
+Condition* new_cond_simple(Condition base);
+Condition* new_cond_logic(CondType type, Condition *left, Condition *right);
+
+ASTNode* new_display_str(char *str);
+ASTNode* new_display_var(const char *var_name);
+ASTNode* new_move_num(const char *var_name, int num);
+ASTNode* new_move_str(const char *var_name, char *str);
+ASTNode* new_move_dec(const char *var_name, char *dec_str);
+ASTNode* new_move_var(const char *src_var, const char *dest_var);
+ASTNode* new_add_num(const char *var_name, int num);
+ASTNode* new_sub_num(const char *var_name, int num);
+ASTNode* new_mul_num(const char *var_name, int num);
+ASTNode* new_div_num(const char *var_name, int num);
+ASTNode* new_compute(const char *target_var, ExprNode *expr);
+ASTNode* new_if(Condition *cond, ASTNode *then_b, ASTNode *else_b);
+ASTNode* new_perform_until(Condition *cond, ASTNode *body);
+ASTNode* new_perform_para(const char *para_name);
+ASTNode* new_paragraph(const char *name, ASTNode *body);
+ASTNode* new_open_file(const char *file_name, const char *mode);
+ASTNode* new_write_record(const char *record_var);
+ASTNode* new_read_file(const char *file_name, ASTNode *at_end, ASTNode *not_at_end);
+ASTNode* new_close_file(const char *file_name);
+ASTNode* new_stop_run(void);
+ASTNode* append_node(ASTNode *list, ASTNode *node);
+
+void generate_c_code(ASTNode *root, FILE *out);
+
+#endif

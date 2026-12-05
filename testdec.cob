@@ -1,0 +1,30 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. Z-FORMAT-TEST.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 WS-RUW-BEDRAG    PIC 9(5)V99.
+       01 WS-OPGEMAAKT     PIC Z(4)9.99.
+       01 WS-KLEIN-GETAL   PIC ZZZ9.
+       01 WS-NUL-TEST      PIC Z(3)9.99.
+       PROCEDURE DIVISION.
+           DISPLAY "--- TEST 1: NORMAAL BEDRAG ---".
+           MOVE 125.50 TO WS-RUW-BEDRAG.
+           MOVE WS-RUW-BEDRAG TO WS-OPGEMAAKT.
+           DISPLAY WS-OPGEMAAKT.
+
+           DISPLAY "--- TEST 2: BEREKENING EN ZONDER HAAKJES ---".
+           MOVE 42 TO WS-KLEIN-GETAL.
+           DISPLAY WS-KLEIN-GETAL.
+
+           COMPUTE WS-OPGEMAAKT = (WS-RUW-BEDRAG * 1.21) + 10.
+           DISPLAY WS-OPGEMAAKT.
+
+           DISPLAY "--- TEST 3: NUL-WAARDE (ZERO SUPPRESSION) ---".
+           MOVE 0.05 TO WS-NUL-TEST.
+           DISPLAY WS-NUL-TEST.
+
+           IF WS-OPGEMAAKT > 150.00
+               DISPLAY "Bedrag is groter dan 150.00"
+           END-IF.
+
+           STOP RUN.
