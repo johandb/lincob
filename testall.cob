@@ -95,7 +95,6 @@
            DISPLAY WS-AANTAL-REK.
            DISPLAY "Gezamenlijk totaalsaldo:".
            DISPLAY WS-TOTAAL-SALDO.
-
        TEST-REKENEN-EN-LOGICA.
            DISPLAY "-- STAP 3: REKENOPERATIES & NEGATIEVE GETALLEN --".
            DISPLAY WS-NEG-TEST.
