@@ -4,7 +4,7 @@ LEX = flex
 YACC = bison
 
 TARGET = cobolc
-OBJS = cobol.tab.o lex.yy.o preproc.o ast.o symtab.o
+OBJS = cobol.tab.o lex.yy.o preproc.o ast.o symtab.o cobol_btree.o
 
 # Standaard doel: bouw de compiler
 all: $(TARGET)
@@ -25,7 +25,7 @@ lex.yy.c: cobol.l cobol.tab.h
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-test: testhello testdec	testklant testread testsign testall
+test: testhello testdec	testklant testread testsign testall testindex
 
 testhello: $(TARGET) testhello.cob
 	./$(TARGET) testhello.cob
@@ -51,9 +51,12 @@ testall: $(TARGET) testall.cob
 	./$(TARGET) testall.cob
 	$(CC) $(CFLAGS) output.c -o testall
 
-# Ruim alle gegenereerde bestanden op (laat je eigen hello.cob staan)
+testindex: $(TARGET) testindex.cob cobol_btree.c
+	./$(TARGET) testindex.cob
+	$(CC) $(CFLAGS) output.c cobol_btree.c -o testindex
+
 clean:
-	rm -f $(TARGET) $(OBJS) cobol.tab.c cobol.tab.h lex.yy.c output.c testhello testdec testklant testsign testread uitvoer.txt testall
+	rm -f $(TARGET) $(OBJS) cobol.tab.c cobol.tab.h lex.yy.c output.c testhello testdec testklant testsign testread uitvoer.txt testall testindex
 
 .PHONY: all test clean
 

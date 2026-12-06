@@ -46,7 +46,13 @@ typedef enum {
     NODE_WRITE_RECORD,
     NODE_READ_FILE,
     NODE_CLOSE_FILE,
-    NODE_STOP_RUN
+    NODE_STOP_RUN,
+    NODE_WRITE_INDEXED,
+    NODE_REWRITE_INDEXED,
+    NODE_DELETE_INDEXED,
+    NODE_READ_RANDOM,
+    NODE_READ_NEXT,
+    NODE_START_INDEXED
 } NodeType;
 
 /* 3. Voorwaarden voor IF en PERFORM UNTIL (met AND / OR ondersteuning) */
@@ -117,6 +123,18 @@ typedef struct ASTNode {
             struct ASTNode *not_at_end_branch;
         } read_file;
         struct { char file_name[64]; } close_file;
+        struct {
+            char target_name[64]; /* Recordnaam bij WRITE/REWRITE, bestandsnaam bij DELETE/READ */
+            struct ASTNode *invalid_branch;
+            struct ASTNode *not_invalid_branch;
+        } idx_io;
+        struct {
+            char file_name[64];
+            int op; /* 1 = EQ, 2 = GT, 3 = GE */
+            char key_name[64];
+            struct ASTNode *invalid_branch;
+            struct ASTNode *not_invalid_branch;
+        } start_stmt;        
     } data;
 } ASTNode;
 
@@ -153,6 +171,13 @@ ASTNode* new_read_file(const char *file_name, ASTNode *at_end, ASTNode *not_at_e
 ASTNode* new_close_file(const char *file_name);
 ASTNode* new_stop_run(void);
 ASTNode* append_node(ASTNode *list, ASTNode *node);
+
+ASTNode* new_write_indexed(const char *record_var, ASTNode *invalid_b, ASTNode *not_invalid_b);
+ASTNode* new_rewrite_indexed(const char *record_var, ASTNode *invalid_b, ASTNode *not_invalid_b);
+ASTNode* new_delete_indexed(const char *file_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
+ASTNode* new_read_random(const char *file_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
+ASTNode* new_read_next(const char *file_name, ASTNode *at_end_b, ASTNode *not_at_end_b);
+ASTNode* new_start_indexed(const char *file_name, int op, const char *key_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
 
 void generate_c_code(ASTNode *root, FILE *out);
 

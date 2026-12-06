@@ -84,6 +84,12 @@ void add_file(const char *file_name, const char *filename_str) {
     strncpy(filetab[file_count].filename_str, filename_str, 255);
     filetab[file_count].filename_str[255] = '\0';
     filetab[file_count].record_var[0] = '\0';
+
+    filetab[file_count].is_indexed = 0;
+    filetab[file_count].access_mode = 0;
+    filetab[file_count].key_name[0] = '\0';
+    filetab[file_count].status_name[0] = '\0';
+
     file_count++;
 }
 
@@ -142,3 +148,22 @@ int get_record_fields(const char *record_name, Symbol **out_fields, int max_fiel
     }
     return count;
 }
+
+void set_file_indexed(const char *file_name, int access_mode, const char *key_name, const char *status_name) {
+    FileEntry *f = find_file(file_name);
+    if (!f) return;
+
+    char clean_name[64];
+    to_c_name(file_name, clean_name);
+    snprintf(f->c_fp_name, 64, "bt_%.60s", clean_name);
+
+    f->is_indexed = 1;
+    f->access_mode = access_mode;
+    strncpy(f->key_name, key_name, 63);
+    f->key_name[63] = '\0';
+    strncpy(f->status_name, status_name, 63);
+    f->status_name[63] = '\0';
+}
+
+int get_file_count(void) { return file_count; }
+FileEntry* get_file_by_index(int idx) { return &filetab[idx]; }

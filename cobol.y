@@ -3,8 +3,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <stddef.h>
+
 #include "ast.h"
 #include "symtab.h"
+#include "cobol_btree.h"
 
 extern int yylex();
 extern FILE *yyin;
@@ -32,6 +35,12 @@ char current_01_record[64] = "";
         int num_val;
         char *str_val;
     } init_val;
+    struct {
+        int is_indexed;
+        int access_mode;   /* 0 = sequential, 1 = random, 2 = dynamic */
+        char key_name[64];
+        char status_name[64];
+    } file_opts;
 }
 
 %token ENVIRONMENT INPUT_OUTPUT FILE_CONTROL SELECT ASSIGN ORGANIZATION IS LINE SEQUENTIAL
@@ -44,6 +53,9 @@ char current_01_record[64] = "";
 %token <num> NUMBER
 %token COMPUTE PLUS MINUS MUL DIV LPAREN RPAREN
 %token AND OR
+%token INDEXED ACCESS MODE RANDOM DYNAMIC RECORD KEY STATUS I_O
+%token INVALID NEXT REWRITE DELETE START
+%token END_WRITE END_REWRITE END_DELETE END_START
 
 %left OR
 %left AND
@@ -56,6 +68,9 @@ char current_01_record[64] = "";
 %type <cond> condition
 %type <simple_cond> simple_condition
 %type <init_val> opt_value
+%type <file_opts> file_clauses
+%type <num> opt_access_mode start_op
+%type <str> opt_record_kw
 
 %%
 
@@ -67,7 +82,7 @@ id_division:
     IDENTIFICATION DIVISION DOT
     PROGRAM_ID DOT IDENTIFIER DOT {
         fprintf(out, "/* Gegenereerd uit COBOL programma: %s */\n", $6);
-        fprintf(out, "#include <stdio.h>\n#include <string.h>\n#include <stdlib.h>\n\n");
+        fprintf(out, "#include <stdio.h>\n#include <string.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include \"cobol_btree.h\"\n\n");
         free($6);
     }
     ;
@@ -83,20 +98,57 @@ file_controls:
     ;
 
 file_control:
-    SELECT IDENTIFIER ASSIGN TO STRING_LITERAL opt_org DOT {
+    SELECT IDENTIFIER ASSIGN TO STRING_LITERAL file_clauses DOT {
         add_file($2, $5);
         char c_name[64];
         to_c_name($2, c_name);
-        fprintf(out, "FILE *fp_%s = NULL;\n", c_name);
+        if ($6.is_indexed) {
+            set_file_indexed($2, $6.access_mode, $6.key_name, $6.status_name);
+            fprintf(out, "CobolBTreeFile bt_%s;\n", c_name);
+            if ($6.status_name[0] == '\0') {
+                fprintf(out, "char _dummy_status_%s[2] = \"00\";\n", c_name);
+            }
+        } else {
+            fprintf(out, "FILE *fp_%s = NULL;\n", c_name);
+        }
         free($2);
         free($5);
     }
     ;
 
-opt_org:
-    /* leeg */
-    | ORGANIZATION IS LINE SEQUENTIAL
-    | ORGANIZATION LINE SEQUENTIAL
+file_clauses:
+    /* leeg */ {
+        memset(&$$, 0, sizeof($$));
+    }
+    | file_clauses ORGANIZATION opt_is LINE SEQUENTIAL {
+        $$ = $1; $$.is_indexed = 0;
+    }
+    | file_clauses ORGANIZATION opt_is INDEXED {
+        $$ = $1; $$.is_indexed = 1;
+    }
+    | file_clauses ACCESS opt_mode opt_is opt_access_mode {
+        $$ = $1; $$.access_mode = $5;
+    }
+    | file_clauses RECORD KEY opt_is IDENTIFIER {
+        $$ = $1;
+        strncpy($$.key_name, $5, 63); $$.key_name[63] = '\0';
+        free($5);
+    }
+    | file_clauses opt_file STATUS opt_is IDENTIFIER {
+        $$ = $1;
+        strncpy($$.status_name, $5, 63); $$.status_name[63] = '\0';
+        free($5);
+    }
+    ;
+
+opt_is:   /* leeg */ | IS ;
+opt_mode: /* leeg */ | MODE ;
+opt_file: /* leeg */ | FILE_KW ;
+
+opt_access_mode:
+    SEQUENTIAL { $$ = 0; }
+    | RANDOM   { $$ = 1; }
+    | DYNAMIC  { $$ = 2; }
     ;
 
 data_division:
@@ -118,7 +170,7 @@ fd_entry:
         set_file_record($2, $5);
         char c_name[64];
         to_c_name($5, c_name);
-        int len = ($7[1] == '(') ? atoi($7 + 2) : 1;
+        int len = ($7[1] == '(') ? atoi($7 + 2) : (int)strlen($7);
         add_symbol($5, TYPE_STR, len, 0, 0, 0, 0, $7);
         fprintf(out, "char %s[%d] = \"\";\n", c_name, len + 1);
         current_01_record[0] = '\0';
@@ -153,16 +205,27 @@ sub_field:
         to_c_name($2, c_name);
 
         if (pic_type == '9' || pic_type == 'Z') {
-            int len = (pat[1] == '(') ? atoi(pat + 2) : 1;
+            int len = (pat[1] == '(') ? atoi(pat + 2) : (int)strlen(pat);
             add_symbol($2, TYPE_NUM, len, 0, 0, 0, is_signed, $4);
             fprintf(out, "    long long %s;\n", c_name);
         } else {
-            int len = (pat[1] == '(') ? atoi(pat + 2) : 1;
+            int len = (pat[1] == '(') ? atoi(pat + 2) : (int)strlen(pat);
             add_symbol($2, TYPE_STR, len, 0, 0, 0, 0, $4);
             fprintf(out, "    char %s[%d];\n", c_name, len + 1);
         }
         set_symbol_parent($2, current_01_record);
         free($2); free($4);
+    }
+    | NUMBER IDENTIFIER PIC NUMBER DOT {
+        char pic_buf[32];
+        snprintf(pic_buf, sizeof(pic_buf), "%d", $4);
+        int len = (int)strlen(pic_buf);
+        char c_name[64];
+        to_c_name($2, c_name);
+        add_symbol($2, TYPE_NUM, len, 0, 0, 0, 0, pic_buf);
+        fprintf(out, "    long long %s;\n", c_name);
+        set_symbol_parent($2, current_01_record);
+        free($2);
     }
     ;
 
@@ -229,7 +292,7 @@ var_decl:
             }
             fprintf(out, "long long %s = %lldLL;\n", c_name, init_v);
         } else {
-            int len = (pat[1] == '(') ? atoi(pat + 2) : 1;
+            int len = (pat[1] == '(') ? atoi(pat + 2) : (int)strlen(pat);
             add_symbol($2, TYPE_STR, len, 0, 0, 0, 0, $4);
             if ($5.has_val && $5.str_val) {
                 fprintf(out, "char %s[%d] = %s;\n", c_name, len + 1, $5.str_val);
@@ -240,6 +303,18 @@ var_decl:
         }
         free($2);
         free($4);
+    }
+    | NUMBER IDENTIFIER PIC NUMBER opt_value DOT {
+        char pic_buf[32];
+        snprintf(pic_buf, sizeof(pic_buf), "%d", $4);
+        int len = (int)strlen(pic_buf);
+        char c_name[64];
+        to_c_name($2, c_name);
+        add_symbol($2, TYPE_NUM, len, 0, 0, 0, 0, pic_buf);
+        long long init_v = ($5.has_val && !$5.is_dec) ? (long long)$5.num_val : 0;
+        if ($5.has_val && $5.is_dec && $5.str_val) free($5.str_val);
+        fprintf(out, "long long %s = %lldLL;\n", c_name, init_v);
+        free($2);
     }
     ;
 
@@ -455,8 +530,44 @@ stmt_core:
         $$ = new_open_file($3, "r");
         free($3);
     }
+    | OPEN I_O IDENTIFIER {
+        $$ = new_open_file($3, "r+");
+        free($3);
+    }
     | WRITE IDENTIFIER {
         $$ = new_write_record($2);
+        free($2);
+    }
+    | WRITE IDENTIFIER INVALID KEY inner_statements END_WRITE {
+        $$ = new_write_indexed($2, $5, NULL);
+        free($2);
+    }
+    | WRITE IDENTIFIER INVALID KEY inner_statements NOT INVALID KEY inner_statements END_WRITE {
+        $$ = new_write_indexed($2, $5, $9);
+        free($2);
+    }
+    | REWRITE IDENTIFIER {
+        $$ = new_rewrite_indexed($2, NULL, NULL);
+        free($2);
+    }
+    | REWRITE IDENTIFIER INVALID KEY inner_statements END_REWRITE {
+        $$ = new_rewrite_indexed($2, $5, NULL);
+        free($2);
+    }
+    | REWRITE IDENTIFIER INVALID KEY inner_statements NOT INVALID KEY inner_statements END_REWRITE {
+        $$ = new_rewrite_indexed($2, $5, $9);
+        free($2);
+    }
+    | DELETE IDENTIFIER opt_record_kw {
+        $$ = new_delete_indexed($2, NULL, NULL);
+        free($2);
+    }
+    | DELETE IDENTIFIER opt_record_kw INVALID KEY inner_statements END_DELETE {
+        $$ = new_delete_indexed($2, $6, NULL);
+        free($2);
+    }
+    | DELETE IDENTIFIER opt_record_kw INVALID KEY inner_statements NOT INVALID KEY inner_statements END_DELETE {
+        $$ = new_delete_indexed($2, $6, $10);
         free($2);
     }
     | READ IDENTIFIER AT END_KW inner_statements END_READ {
@@ -467,6 +578,30 @@ stmt_core:
         $$ = new_read_file($2, $5, $9);
         free($2);
     }
+    | READ IDENTIFIER INVALID KEY inner_statements END_READ {
+        $$ = new_read_random($2, $5, NULL);
+        free($2);
+    }
+    | READ IDENTIFIER INVALID KEY inner_statements NOT INVALID KEY inner_statements END_READ {
+        $$ = new_read_random($2, $5, $9);
+        free($2);
+    }
+    | READ IDENTIFIER NEXT opt_record_kw AT END_KW inner_statements END_READ {
+        $$ = new_read_next($2, $7, NULL);
+        free($2);
+    }
+    | READ IDENTIFIER NEXT opt_record_kw AT END_KW inner_statements NOT AT END_KW inner_statements END_READ {
+        $$ = new_read_next($2, $7, $11);
+        free($2);
+    }
+    | START IDENTIFIER KEY opt_is start_op IDENTIFIER INVALID KEY inner_statements END_START {
+        $$ = new_start_indexed($2, $5, $6, $9, NULL);
+        free($2); free($6);
+    }
+    | START IDENTIFIER KEY opt_is start_op IDENTIFIER INVALID KEY inner_statements NOT INVALID KEY inner_statements END_START {
+        $$ = new_start_indexed($2, $5, $6, $9, $13);
+        free($2); free($6);
+    }
     | CLOSE IDENTIFIER {
         $$ = new_close_file($2);
         free($2);
@@ -474,6 +609,14 @@ stmt_core:
     | STOP RUN {
         $$ = new_stop_run();
     }
+    ;
+
+opt_record_kw: /* leeg */ { $$ = NULL; } | RECORD { $$ = NULL; } ;
+
+start_op:
+    EQ   { $$ = 1; } /* COB_START_EQ */
+    | GT { $$ = 2; } /* COB_START_GT */
+    | GE { $$ = 3; } /* COB_START_GE */
     ;
 
 expr:

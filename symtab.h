@@ -20,11 +20,16 @@ typedef struct {
     int is_signed;          /* 1 als PIC begint met S (bijv. S9(4)V99), anders 0 */
 } Symbol;
 
+// In symtab.h binnen typedef struct { ... } FileEntry;
 typedef struct {
-    char file_name[64];     /* COBOL bestandsnaam, bijv. KLANT-BESTAND */
-    char c_fp_name[64];     /* C pointer naam, bijv. fp_klant_bestand */
-    char filename_str[256]; /* Bestandsnaam op schijf, bijv. "\"klanten.txt\"" */
-    char record_var[64];    /* Bijbehorende 01-record variabele, bijv. KLANT-RECORD */
+    char file_name[64];
+    char c_fp_name[64];     /* Bij LINE SEQUENTIAL: fp_..., bij INDEXED: bt_... */
+    char filename_str[256];
+    char record_var[64];
+    int is_indexed;         /* 1 = INDEXED, 0 = LINE SEQUENTIAL */
+    int access_mode;        /* 0 = SEQUENTIAL, 1 = RANDOM, 2 = DYNAMIC */
+    char key_name[64];      /* Naam van RECORD KEY veld */
+    char status_name[64];   /* Naam van FILE STATUS variabele (of leeg) */
 } FileEntry;
 
 void add_file(const char *file_name, const char *filename_str);
@@ -33,6 +38,10 @@ FileEntry* find_file(const char *file_name);
 FileEntry* find_file_by_record(const char *record_var);
 void set_symbol_parent(const char *child_name, const char *parent_name);
 int get_record_fields(const char *record_name, Symbol **out_fields, int max_fields);
+
+void set_file_indexed(const char *file_name, int access_mode, const char *key_name, const char *status_name);
+int get_file_count(void);
+FileEntry* get_file_by_index(int idx);
 
 void to_c_name(const char *src, char *dest);
 void add_symbol(const char *name, VarType type, int len, int scale, int is_edited, int has_dot, int is_signed, const char *pic_pattern);

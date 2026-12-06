@@ -4,9 +4,50 @@
 #include <string.h>
 
 static void gen_condition(Condition *cond, FILE *out);
+static void gen_condition(Condition *cond, FILE *out);
+static void gen_nodes(ASTNode *node, FILE *out, int indent);
 
 static void print_indent(FILE *out, int indent) {
     for (int i = 0; i < indent; i++) fprintf(out, "    ");
+}
+
+static ASTNode* make_idx_io(NodeType type, const char *name, ASTNode *b1, ASTNode *b2) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = type;
+    strncpy(n->data.idx_io.target_name, name, 63);
+    n->data.idx_io.target_name[63] = '\0';
+    n->data.idx_io.invalid_branch = b1;
+    n->data.idx_io.not_invalid_branch = b2;
+    return n;
+}
+
+ASTNode* new_write_indexed(const char *record_var, ASTNode *invalid_b, ASTNode *not_invalid_b) {
+    return make_idx_io(NODE_WRITE_INDEXED, record_var, invalid_b, not_invalid_b);
+}
+ASTNode* new_rewrite_indexed(const char *record_var, ASTNode *invalid_b, ASTNode *not_invalid_b) {
+    return make_idx_io(NODE_REWRITE_INDEXED, record_var, invalid_b, not_invalid_b);
+}
+ASTNode* new_delete_indexed(const char *file_name, ASTNode *invalid_b, ASTNode *not_invalid_b) {
+    return make_idx_io(NODE_DELETE_INDEXED, file_name, invalid_b, not_invalid_b);
+}
+ASTNode* new_read_random(const char *file_name, ASTNode *invalid_b, ASTNode *not_invalid_b) {
+    return make_idx_io(NODE_READ_RANDOM, file_name, invalid_b, not_invalid_b);
+}
+ASTNode* new_read_next(const char *file_name, ASTNode *at_end_b, ASTNode *not_at_end_b) {
+    return make_idx_io(NODE_READ_NEXT, file_name, at_end_b, not_at_end_b);
+}
+
+ASTNode* new_start_indexed(const char *file_name, int op, const char *key_name, ASTNode *invalid_b, ASTNode *not_invalid_b) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_START_INDEXED;
+    strncpy(n->data.start_stmt.file_name, file_name, 63);
+    n->data.start_stmt.file_name[63] = '\0';
+    n->data.start_stmt.op = op;
+    strncpy(n->data.start_stmt.key_name, key_name, 63);
+    n->data.start_stmt.key_name[63] = '\0';
+    n->data.start_stmt.invalid_branch = invalid_b;
+    n->data.start_stmt.not_invalid_branch = not_invalid_b;
+    return n;
 }
 
 /* Zet decimaal getal (bijv. "-19.95") om naar geschaalde integer (bijv. -1995 bij scale 2) */
@@ -268,6 +309,33 @@ ASTNode* new_compute(const char *target_var, ExprNode *expr) {
     return n;
 }
 
+static void get_status_c_expr(FileEntry *f, char *out_buf) {
+    if (f->status_name[0] != '\0') {
+        Symbol *st = find_symbol(f->status_name);
+        if (st) {
+            snprintf(out_buf, 128, "%s", st->c_name);
+            return;
+        }
+    }
+    char clean[64];
+    to_c_name(f->file_name, clean);
+    snprintf(out_buf, 128, "_dummy_status_%s", clean);
+}
+
+static void gen_status_branch(FILE *out, int indent, const char *status_expr, const char *err_code, ASTNode *err_b, ASTNode *ok_b) {
+    if (!err_b && !ok_b) return;
+    print_indent(out, indent);
+    fprintf(out, "if (memcmp(%s, \"%s\", 2) == 0) {\n", status_expr, err_code);
+    if (err_b) gen_nodes(err_b, out, indent + 1);
+    print_indent(out, indent);
+    if (ok_b) {
+        fprintf(out, "} else {\n");
+        gen_nodes(ok_b, out, indent + 1);
+        print_indent(out, indent);
+    }
+    fprintf(out, "}\n");
+}
+
 static int get_expr_max_scale(ExprNode *e) {
     if (!e) return 0;
     switch (e->type) {
@@ -495,22 +563,36 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
 
             case NODE_OPEN_FILE: {
                 FileEntry *f = find_file(node->data.open_file.file_name);
-                if (!f) {
-                    fprintf(stderr, "Fout: Onbekend bestand '%s' bij OPEN\n", node->data.open_file.file_name);
-                    exit(1);
+                if (!f) { fprintf(stderr, "Fout: Onbekend bestand '%s'\n", node->data.open_file.file_name); exit(1); }
+                if (f->is_indexed) {
+                    Symbol *rec = find_symbol(f->record_var);
+                    Symbol *key = find_symbol(f->key_name);
+                    char st_expr[128];
+                    get_status_c_expr(f, st_expr);
+                    if (rec->is_group) {
+                        char key_field_c[64];
+                        to_c_name(key->cobol_name, key_field_c);
+                        fprintf(out, "cob_bt_open(&%s, %s, offsetof(typeof(%s), %s), sizeof(%s), sizeof(%s), %s);\n",
+                                f->c_fp_name, f->filename_str, rec->c_name, key_field_c, key->c_name, rec->c_name, st_expr);
+                    } else {
+                        fprintf(out, "cob_bt_open(&%s, %s, 0, sizeof(%s), sizeof(%s), %s);\n",
+                                f->c_fp_name, f->filename_str, key->c_name, rec->c_name, st_expr);
+                    }
+                } else {
+                    fprintf(out, "%s = fopen(%s, \"%s\");\n", f->c_fp_name, f->filename_str, node->data.open_file.mode);
+                    print_indent(out, indent);
+                    fprintf(out, "if (!%s) { perror(\"Fout bij openen bestand\"); exit(1); }\n", f->c_fp_name);
                 }
-                fprintf(out, "%s = fopen(%s, \"%s\");\n", f->c_fp_name, f->filename_str, node->data.open_file.mode);
-                print_indent(out, indent);
-                fprintf(out, "if (!%s) { perror(\"Fout bij openen bestand\"); exit(1); }\n", f->c_fp_name);
                 break;
             }
 
             case NODE_WRITE_RECORD: {
                 FileEntry *f = find_file_by_record(node->data.write_record.record_var);
                 Symbol *s = find_symbol(node->data.write_record.record_var);
-                if (!f || !s) {
-                    fprintf(stderr, "Fout: Onbekend record '%s' bij WRITE\n", node->data.write_record.record_var);
-                    exit(1);
+                if (!f || !s) { fprintf(stderr, "Fout: Onbekend record '%s'\n", node->data.write_record.record_var); exit(1); }
+                if (f->is_indexed) {
+                    fprintf(out, "cob_bt_write(&%s, (const char *)&%s);\n", f->c_fp_name, s->c_name);
+                    break;
                 }
                 if (s->is_group) {
                     Symbol *fields[64];
@@ -534,12 +616,20 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
             }
 
             case NODE_READ_FILE: {
+               
                 FileEntry *f = find_file(node->data.read_file.file_name);
                 if (!f) {
                     fprintf(stderr, "Fout: Onbekend bestand '%s' bij READ\n", node->data.read_file.file_name);
                     exit(1);
                 }
                 Symbol *rec = find_symbol(f->record_var);
+                if (f->is_indexed) {
+                    char st_expr[128];
+                    get_status_c_expr(f, st_expr);
+                    fprintf(out, "cob_bt_read_next(&%s, (char *)&%s);\n", f->c_fp_name, rec->c_name);
+                    gen_status_branch(out, indent, st_expr, "10", node->data.read_file.at_end_branch, node->data.read_file.not_at_end_branch);
+                    break;
+                }                
                 fprintf(out, "{\n");
                 print_indent(out, indent + 1);
                 fprintf(out, "char _line_buf[1024];\n");
@@ -594,13 +684,77 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 break;
             }
 
+            case NODE_WRITE_INDEXED: {
+                FileEntry *f = find_file_by_record(node->data.idx_io.target_name);
+                Symbol *rec = find_symbol(node->data.idx_io.target_name);
+                char st_expr[128];
+                get_status_c_expr(f, st_expr);
+                fprintf(out, "cob_bt_write(&%s, (const char *)&%s);\n", f->c_fp_name, rec->c_name);
+                gen_status_branch(out, indent, st_expr, "22", node->data.idx_io.invalid_branch, node->data.idx_io.not_invalid_branch);
+                break;
+            }
+
+            case NODE_REWRITE_INDEXED: {
+                FileEntry *f = find_file_by_record(node->data.idx_io.target_name);
+                Symbol *rec = find_symbol(node->data.idx_io.target_name);
+                char st_expr[128];
+                get_status_c_expr(f, st_expr);
+                fprintf(out, "cob_bt_rewrite(&%s, (const char *)&%s);\n", f->c_fp_name, rec->c_name);
+                gen_status_branch(out, indent, st_expr, "23", node->data.idx_io.invalid_branch, node->data.idx_io.not_invalid_branch);
+                break;
+            }
+
+            case NODE_DELETE_INDEXED: {
+                FileEntry *f = find_file(node->data.idx_io.target_name);
+                Symbol *rec = find_symbol(f->record_var);
+                char st_expr[128];
+                get_status_c_expr(f, st_expr);
+                fprintf(out, "cob_bt_delete(&%s, (const char *)&%s);\n", f->c_fp_name, rec->c_name);
+                gen_status_branch(out, indent, st_expr, "23", node->data.idx_io.invalid_branch, node->data.idx_io.not_invalid_branch);
+                break;
+            }
+
+            case NODE_READ_RANDOM: {
+                FileEntry *f = find_file(node->data.idx_io.target_name);
+                Symbol *rec = find_symbol(f->record_var);
+                char st_expr[128];
+                get_status_c_expr(f, st_expr);
+                fprintf(out, "cob_bt_read_random(&%s, (char *)&%s);\n", f->c_fp_name, rec->c_name);
+                gen_status_branch(out, indent, st_expr, "23", node->data.idx_io.invalid_branch, node->data.idx_io.not_invalid_branch);
+                break;
+            }
+
+            case NODE_READ_NEXT: {
+                FileEntry *f = find_file(node->data.idx_io.target_name);
+                Symbol *rec = find_symbol(f->record_var);
+                char st_expr[128];
+                get_status_c_expr(f, st_expr);
+                fprintf(out, "cob_bt_read_next(&%s, (char *)&%s);\n", f->c_fp_name, rec->c_name);
+                gen_status_branch(out, indent, st_expr, "10", node->data.idx_io.invalid_branch, node->data.idx_io.not_invalid_branch);
+                break;
+            }
+
+            case NODE_START_INDEXED: {
+                FileEntry *f = find_file(node->data.start_stmt.file_name);
+                Symbol *rec = find_symbol(f->record_var);
+                char st_expr[128];
+                get_status_c_expr(f, st_expr);
+                fprintf(out, "cob_bt_start(&%s, (const char *)&%s, %d);\n", f->c_fp_name, rec->c_name, node->data.start_stmt.op);
+                gen_status_branch(out, indent, st_expr, "23", node->data.start_stmt.invalid_branch, node->data.start_stmt.not_invalid_branch);
+                break;
+            }
+
             case NODE_CLOSE_FILE: {
                 FileEntry *f = find_file(node->data.close_file.file_name);
                 if (!f) {
                     fprintf(stderr, "Fout: Onbekend bestand '%s' bij CLOSE\n", node->data.close_file.file_name);
                     exit(1);
                 }
-                fprintf(out, "fclose(%s);\n", f->c_fp_name);
+                if (f->is_indexed) {
+                    fprintf(out, "cob_bt_close(&%s);\n", f->c_fp_name);
+                } else {
+                    fprintf(out, "fclose(%s);\n", f->c_fp_name);
+                }
                 break;
             }
 

@@ -31,6 +31,24 @@
 "END"               { return END_KW; }
 "NOT"               { return NOT; }
 "END-READ"          { return END_READ; }
+"INDEXED"           { return INDEXED; }
+"ACCESS"            { return ACCESS; }
+"MODE"              { return MODE; }
+"RANDOM"            { return RANDOM; }
+"DYNAMIC"           { return DYNAMIC; }
+"RECORD"            { return RECORD; }
+"KEY"               { return KEY; }
+"STATUS"            { return STATUS; }
+"I-O"               { return I_O; }
+"INVALID"           { return INVALID; }
+"NEXT"              { return NEXT; }
+"REWRITE"           { return REWRITE; }
+"DELETE"            { return DELETE; }
+"START"             { return START; }
+"END-WRITE"         { return END_WRITE; }
+"END-REWRITE"       { return END_REWRITE; }
+"END-DELETE"        { return END_DELETE; }
+"END-START"         { return END_START; }
 
 "IDENTIFICATION"    { return IDENTIFICATION; }
 "DIVISION"          { return DIVISION; }
