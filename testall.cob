@@ -94,7 +94,7 @@
            DISPLAY "Aantal verwerkte rekeningen:".
            DISPLAY WS-AANTAL-REK.
            DISPLAY "Gezamenlijk totaalsaldo:".
-           DISPLAY WS-TOTAAL-SALDO.
+           DISPLAY ws-totaal-saldo.
        TEST-REKENEN-EN-LOGICA.
            DISPLAY "-- STAP 3: REKENOPERATIES & NEGATIEVE GETALLEN --".
            DISPLAY WS-NEG-TEST.
