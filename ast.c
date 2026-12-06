@@ -4,7 +4,6 @@
 #include <string.h>
 
 static void gen_condition(Condition *cond, FILE *out);
-static void gen_condition(Condition *cond, FILE *out);
 static void gen_nodes(ASTNode *node, FILE *out, int indent);
 
 static void print_indent(FILE *out, int indent) {
@@ -569,14 +568,15 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     Symbol *key = find_symbol(f->key_name);
                     char st_expr[128];
                     get_status_c_expr(f, st_expr);
+                    int key_type_flag = (key && key->type == TYPE_NUM) ? 1 : 0; /* 1 = COB_KEY_NUM, 0 = COB_KEY_STR */
                     if (rec->is_group) {
                         char key_field_c[64];
                         to_c_name(key->cobol_name, key_field_c);
-                        fprintf(out, "cob_bt_open(&%s, %s, offsetof(typeof(%s), %s), sizeof(%s), sizeof(%s), %s);\n",
-                                f->c_fp_name, f->filename_str, rec->c_name, key_field_c, key->c_name, rec->c_name, st_expr);
+                        fprintf(out, "cob_bt_open(&%s, %s, \"%s\", offsetof(typeof(%s), %s), sizeof(%s), sizeof(%s), %d, %s);\n",
+                                f->c_fp_name, f->filename_str, node->data.open_file.mode, rec->c_name, key_field_c, key->c_name, rec->c_name, key_type_flag, st_expr);
                     } else {
-                        fprintf(out, "cob_bt_open(&%s, %s, 0, sizeof(%s), sizeof(%s), %s);\n",
-                                f->c_fp_name, f->filename_str, key->c_name, rec->c_name, st_expr);
+                        fprintf(out, "cob_bt_open(&%s, %s, \"%s\", 0, sizeof(%s), sizeof(%s), %d, %s);\n",
+                                f->c_fp_name, f->filename_str, node->data.open_file.mode, key->c_name, rec->c_name, key_type_flag, st_expr);
                     }
                 } else {
                     fprintf(out, "%s = fopen(%s, \"%s\");\n", f->c_fp_name, f->filename_str, node->data.open_file.mode);
@@ -616,7 +616,6 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
             }
 
             case NODE_READ_FILE: {
-               
                 FileEntry *f = find_file(node->data.read_file.file_name);
                 if (!f) {
                     fprintf(stderr, "Fout: Onbekend bestand '%s' bij READ\n", node->data.read_file.file_name);
@@ -629,7 +628,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     fprintf(out, "cob_bt_read_next(&%s, (char *)&%s);\n", f->c_fp_name, rec->c_name);
                     gen_status_branch(out, indent, st_expr, "10", node->data.read_file.at_end_branch, node->data.read_file.not_at_end_branch);
                     break;
-                }                
+                }
                 fprintf(out, "{\n");
                 print_indent(out, indent + 1);
                 fprintf(out, "char _line_buf[1024];\n");

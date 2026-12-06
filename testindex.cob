@@ -18,8 +18,8 @@
            05 KLANT-NAAM    PIC X(20).
 
        WORKING-STORAGE SECTION.
-       01  WS-STATUS        PIC X(2) VALUE "00".
-       01  WS-EOF           PIC 9(1) VALUE 0.
+       01  WS-STATUS        PIC XX VALUE "00".
+       01  WS-EOF           PIC 9 VALUE 0.
 
        PROCEDURE DIVISION.
            DISPLAY "=== START TEST INDEXED FILE ===".

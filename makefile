@@ -25,7 +25,7 @@ lex.yy.c: cobol.l cobol.tab.h
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-test: testhello testdec	testklant testread testsign testall testindex
+test: testhello testdec	testklant testread testsign testall testindex testindexall
 
 testhello: $(TARGET) testhello.cob
 	./$(TARGET) testhello.cob
@@ -55,8 +55,12 @@ testindex: $(TARGET) testindex.cob cobol_btree.c
 	./$(TARGET) testindex.cob
 	$(CC) $(CFLAGS) output.c cobol_btree.c -o testindex
 
+testindexall: $(TARGET) testindexall.cob cobol_btree.c
+	./$(TARGET) testindexall.cob
+	$(CC) $(CFLAGS) output.c cobol_btree.c -o testindexall
+
 clean:
-	rm -f $(TARGET) $(OBJS) cobol.tab.c cobol.tab.h lex.yy.c output.c testhello testdec testklant testsign testread uitvoer.txt testall testindex
+	rm -f $(TARGET) $(OBJS) cobol.tab.c cobol.tab.h lex.yy.c output.c testhello testdec testklant testsign testread uitvoer.txt testall testindex testindexall
 
 .PHONY: all test clean
 
