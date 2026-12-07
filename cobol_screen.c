@@ -187,14 +187,27 @@ void cob_screen_accept(ScreenField *fields, int count) {
     ensure_screen_init();
     int input_indices[64];
     int num_inputs = 0;
-
     
     for (int i = 0; i < count; i++) {
         if ((fields[i].type == SCR_INPUT_STR || fields[i].type == SCR_INPUT_NUM) && num_inputs < 64) {
             input_indices[num_inputs++] = i;
         }
     }
-    if (num_inputs == 0) return;
+    if (num_inputs == 0) {
+        int ch = getch();
+        if (ch == 27) {
+            ws_crt_status = 2005;
+        } else if (ch >= KEY_F(1) && ch <= KEY_F(12)) {
+            ws_crt_status = 1000 + (ch - KEY_F(1) + 1);
+        } else if (ch == KEY_PPAGE) {
+            ws_crt_status = 1007; 
+        } else if (ch == KEY_NPAGE) {
+            ws_crt_status = 1008;            
+        } else {
+            ws_crt_status = 0;
+        }
+        return;
+    }
     
     int cur = 0;
     char buf[256];

@@ -18,11 +18,10 @@ FILE* preprocess_cobol(const char *input_filename);
 void yyerror(const char *s);
 FILE *out;
 char current_01_record[64] = "";
-
-ScreenEntry *current_screen = NULL;
-
 char struct_init_buf[2048] = "";
 int struct_init_count = 0;
+
+ScreenEntry *current_screen = NULL;
 
 static void flush_current_01_record(void) {
     if (current_01_record[0] != '\0') {
@@ -46,7 +45,6 @@ static void append_struct_init(const char *val_str) {
     strncat(struct_init_buf, val_str, sizeof(struct_init_buf) - strlen(struct_init_buf) - 1);
     struct_init_count++;
 }
-
 %}
 
 %define parse.error verbose
@@ -74,8 +72,14 @@ static void append_struct_init(const char *val_str) {
         int fg; 
         int bg; 
     } scr_colors;
-
     WhenBranch *when_branch;
+    int occurs_cnt;
+
+    VarRef var_ref;
+
+    StringPart *str_part;
+    UnstringTarget *unstr_target;
+    struct { int dtype; char *dstr; } str_delim;
 }
 
 %token ENVIRONMENT INPUT_OUTPUT FILE_CONTROL SELECT ASSIGN ORGANIZATION IS LINE SEQUENTIAL
@@ -95,6 +99,8 @@ static void append_struct_init(const char *val_str) {
 %token FOREGROUND_COLOR BACKGROUND_COLOR BOX WIDTH HEIGHT
 %token EVALUATE WHEN OTHER TRUE_KW END_EVALUATE
 %token SPACES_KW ZEROS_KW
+%token OCCURS TIMES VARYING
+%token STRING_KW UNSTRING_KW DELIMITED SIZE_KW END_STRING END_UNSTRING
 
 %left OR
 %left AND
@@ -112,7 +118,11 @@ static void append_struct_init(const char *val_str) {
 %type <str> opt_record_kw
 %type <when_branch> when_clauses when_clause when_true_clauses when_true_clause
 %type <scr_colors> opt_colors
-
+%type <occurs_cnt> opt_occurs
+%type <var_ref> var_ref
+%type <str_part> string_parts string_part
+%type <str_delim> opt_delimited
+%type <unstr_target> unstring_targets
 
 %%
 
@@ -124,7 +134,8 @@ id_division:
     IDENTIFICATION DIVISION DOT
     PROGRAM_ID DOT IDENTIFIER DOT {
         fprintf(out, "/* Gegenereerd uit COBOL programma: %s */\n", $6);
-        fprintf(out, "#include <stdio.h>\n#include <string.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include \"cobol_btree.h\"\n#include \"cobol_screen.h\"\n\n");
+        fprintf(out, "#include <stdio.h>\n#include <string.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include \"cobol_btree.h\"\n#include \"cobol_screen.h\"\n#include \"cobol_string.h\"\n\n");
+
         add_symbol("WS-CRT-STATUS", TYPE_NUM, 4, 0, 0, 0, 0, "9(4)");
         free($6);
     }
@@ -251,43 +262,73 @@ screen_item:
         }
         free($7);
     }
-    | NUMBER LINE NUMBER COLUMN NUMBER PIC PIC_PATTERN USING IDENTIFIER opt_colors DOT {
-        Symbol *s = find_symbol($9);
+    | NUMBER LINE NUMBER COLUMN NUMBER PIC PIC_PATTERN USING var_ref opt_occurs opt_colors DOT {
+        Symbol *s = find_symbol($9.name);
         if (!s) {
-            fprintf(stderr, "Fout op regel %d: Onbekende variabele '%s' in SCREEN SECTION\n", yylineno, $9);
+            fprintf(stderr, "Fout op regel %d: Onbekende variabele '%s' in SCREEN SECTION\n", yylineno, $9.name);
             exit(1);
         }
         if (current_screen) {
-            if (s->type == TYPE_STR) {
-                fprintf(out, "    { SCR_INPUT_STR, %d, %d, %d, 0, 0, %d, %d, NULL, %s, NULL },\n",
-                        $3, $5, s->length, $10.fg, $10.bg, s->c_name);
+            if ($10 > 0) {
+                /* Genereer automatisch $10 regels onder elkaar (LINE + i) voor array-elementen */
+                for (int i = 0; i < $10; i++) {
+                    if (s->type == TYPE_STR) {
+                        fprintf(out, "    { SCR_INPUT_STR, %d, %d, %d, 0, 0, %d, %d, NULL, %s[%d], NULL },\n",
+                                $3 + i, $5, s->length, $11.fg, $11.bg, s->c_name, i);
+                    } else {
+                        fprintf(out, "    { SCR_INPUT_NUM, %d, %d, %d, 0, %d, %d, %d, NULL, NULL, &%s[%d] },\n",
+                                $3 + i, $5, s->length, s->scale, $11.fg, $11.bg, s->c_name, i);
+                    }
+                    current_screen->item_count++;
+                }
             } else {
-                fprintf(out, "    { SCR_INPUT_NUM, %d, %d, %d, 0, %d, %d, %d, NULL, NULL, &%s },\n",
-                        $3, $5, s->length, s->scale, $10.fg, $10.bg, s->c_name);
+                char ref[128];
+                format_var_ref($9.name, $9.idx_var, $9.idx_num, ref);
+                if (s->type == TYPE_STR) {
+                    fprintf(out, "    { SCR_INPUT_STR, %d, %d, %d, 0, 0, %d, %d, NULL, %s, NULL },\n",
+                            $3, $5, s->length, $11.fg, $11.bg, ref);
+                } else {
+                    fprintf(out, "    { SCR_INPUT_NUM, %d, %d, %d, 0, %d, %d, %d, NULL, NULL, &%s },\n",
+                            $3, $5, s->length, s->scale, $11.fg, $11.bg, ref);
+                }
+                current_screen->item_count++;
             }
-            current_screen->item_count++;
         }
         free($7);
-        free($9);
     }
-    | NUMBER LINE NUMBER COLUMN NUMBER PIC PIC_PATTERN FROM IDENTIFIER opt_colors DOT {
-        Symbol *s = find_symbol($9);
+    | NUMBER LINE NUMBER COLUMN NUMBER PIC PIC_PATTERN FROM var_ref opt_occurs opt_colors DOT {
+        Symbol *s = find_symbol($9.name);
         if (!s) {
-            fprintf(stderr, "Fout op regel %d: Onbekende variabele '%s' in SCREEN SECTION\n", yylineno, $9);
+            fprintf(stderr, "Fout op regel %d: Onbekende variabele '%s' in SCREEN SECTION\n", yylineno, $9.name);
             exit(1);
         }
         if (current_screen) {
-            if (s->type == TYPE_STR) {
-                fprintf(out, "    { SCR_OUTPUT_STR, %d, %d, %d, 0, 0, %d, %d, NULL, %s, NULL },\n",
-                        $3, $5, s->length, $10.fg, $10.bg, s->c_name);
+            if ($10 > 0) {
+                /* Genereer automatisch $10 alleen-lezen regels onder elkaar */
+                for (int i = 0; i < $10; i++) {
+                    if (s->type == TYPE_STR) {
+                        fprintf(out, "    { SCR_OUTPUT_STR, %d, %d, %d, 0, 0, %d, %d, NULL, %s[%d], NULL },\n",
+                                $3 + i, $5, s->length, $11.fg, $11.bg, s->c_name, i);
+                    } else {
+                        fprintf(out, "    { SCR_OUTPUT_NUM, %d, %d, %d, 0, %d, %d, %d, NULL, NULL, &%s[%d] },\n",
+                                $3 + i, $5, s->length, s->scale, $11.fg, $11.bg, s->c_name, i);
+                    }
+                    current_screen->item_count++;
+                }
             } else {
-                fprintf(out, "    { SCR_OUTPUT_NUM, %d, %d, %d, 0, %d, %d, %d, NULL, NULL, &%s },\n",
-                        $3, $5, s->length, s->scale, $10.fg, $10.bg, s->c_name);
+                char ref[128];
+                format_var_ref($9.name, $9.idx_var, $9.idx_num, ref);
+                if (s->type == TYPE_STR) {
+                    fprintf(out, "    { SCR_OUTPUT_STR, %d, %d, %d, 0, 0, %d, %d, NULL, %s, NULL },\n",
+                            $3, $5, s->length, $11.fg, $11.bg, ref);
+                } else {
+                    fprintf(out, "    { SCR_OUTPUT_NUM, %d, %d, %d, 0, %d, %d, %d, NULL, NULL, &%s },\n",
+                            $3, $5, s->length, s->scale, $11.fg, $11.bg, ref);
+                }
+                current_screen->item_count++;
             }
-            current_screen->item_count++;
         }
         free($7);
-        free($9);
     }
     ;
 
@@ -341,8 +382,21 @@ sub_field:
         to_c_name($2, c_name);
 
         if (pic_type == '9' || pic_type == 'Z') {
-            int len = (pat[1] == '(') ? atoi(pat + 2) : (int)strlen(pat);
-            add_symbol($2, TYPE_NUM, len, 0, 0, 0, is_signed, $4);
+            int int_digits = 0, scale = 0, after_sep = 0;
+            for (int i = 0; pat[i] != '\0'; i++) {
+                char c = toupper((unsigned char)pat[i]);
+                if (c == 'V' || c == '.') after_sep = 1;
+                else if (c == '9' || c == 'Z') {
+                    int count = 1;
+                    if (pat[i + 1] == '(') {
+                        count = atoi(pat + i + 2);
+                        while (pat[i] != ')' && pat[i] != '\0') i++;
+                    }
+                    if (after_sep) scale += count;
+                    else int_digits += count;
+                }
+            }
+            add_symbol($2, TYPE_NUM, int_digits + scale, scale, 0, 0, is_signed, $4);
             fprintf(out, "    long long %s;\n", c_name);
         } else {
             int len = (pat[1] == '(') ? atoi(pat + 2) : (int)strlen(pat);
@@ -363,6 +417,24 @@ sub_field:
         set_symbol_parent($2, current_01_record);
         free($2);
     }
+    ;
+
+working_storage:
+    /* leeg */
+    | WORKING_STORAGE SECTION DOT var_declarations {
+        flush_current_01_record();
+    }
+    ;
+
+var_declarations:
+    /* leeg */
+    | var_declarations var_decl
+    ;
+
+opt_occurs:
+    /* leeg */ { $$ = 0; }
+    | OCCURS NUMBER TIMES { $$ = $2; }
+    | OCCURS NUMBER { $$ = $2; }
     ;
 
 opt_value:
@@ -386,18 +458,6 @@ opt_value:
     }
     ;
 
-working_storage:
-    /* leeg */
-    | WORKING_STORAGE SECTION DOT var_declarations {
-        flush_current_01_record();
-    }
-    ;
-
-var_declarations:
-    /* leeg */
-    | var_declarations var_decl
-    ;
-
 var_decl:
     NUMBER IDENTIFIER DOT {
         flush_current_01_record();
@@ -407,7 +467,7 @@ var_decl:
         fprintf(out, "struct {\n");
         free($2);
     }
-    | NUMBER IDENTIFIER PIC PIC_PATTERN opt_value DOT {
+    | NUMBER IDENTIFIER PIC PIC_PATTERN opt_occurs opt_value DOT {
         if ($1 == 1) flush_current_01_record();
 
         int in_group = (current_01_record[0] != '\0');
@@ -439,16 +499,24 @@ var_decl:
 
             add_symbol($2, TYPE_NUM, int_digits + scale, scale, is_edited, has_dot, is_signed, $4);
             long long init_v = 0;
-            if ($5.has_val) {
-                if ($5.is_dec) {
-                    init_v = parse_scaled_decimal($5.str_val, scale);
-                    free($5.str_val);
+            if ($6.has_val) {
+                if ($6.is_dec) {
+                    init_v = parse_scaled_decimal($6.str_val, scale);
+                    free($6.str_val);
                 } else {
-                    init_v = (long long)$5.num_val * pow10_int(scale);
+                    init_v = (long long)$6.num_val * pow10_int(scale);
                 }
             }
 
-            if (in_group) {
+            if ($5 > 0) {
+                set_symbol_occurs($2, $5);
+                if (in_group) {
+                    append_struct_init("{0}");
+                    fprintf(out, "    long long %s[%d];\n", c_name, $5);
+                } else {
+                    fprintf(out, "long long %s[%d] = {0};\n", c_name, $5);
+                }
+            } else if (in_group) {
                 char vbuf[64];
                 snprintf(vbuf, sizeof(vbuf), "%lldLL", init_v);
                 append_struct_init(vbuf);
@@ -459,18 +527,27 @@ var_decl:
         } else {
             int len = (pat[1] == '(') ? atoi(pat + 2) : (int)strlen(pat);
             add_symbol($2, TYPE_STR, len, 0, 0, 0, 0, $4);
-            if (in_group) {
-                if ($5.has_val && $5.str_val) {
-                    append_struct_init($5.str_val);
-                    free($5.str_val);
+            if ($5 > 0) {
+                set_symbol_occurs($2, $5);
+                if ($6.has_val && $6.str_val) free($6.str_val);
+                if (in_group) {
+                    append_struct_init("{{0}}");
+                    fprintf(out, "    char %s[%d][%d];\n", c_name, $5, len + 1);
+                } else {
+                    fprintf(out, "char %s[%d][%d] = {{0}};\n", c_name, $5, len + 1);
+                }
+            } else if (in_group) {
+                if ($6.has_val && $6.str_val) {
+                    append_struct_init($6.str_val);
+                    free($6.str_val);
                 } else {
                     append_struct_init("\"\"");
                 }
                 fprintf(out, "    char %s[%d];\n", c_name, len + 1);
             } else {
-                if ($5.has_val && $5.str_val) {
-                    fprintf(out, "char %s[%d] = %s;\n", c_name, len + 1, $5.str_val);
-                    free($5.str_val);
+                if ($6.has_val && $6.str_val) {
+                    fprintf(out, "char %s[%d] = %s;\n", c_name, len + 1, $6.str_val);
+                    free($6.str_val);
                 } else {
                     fprintf(out, "char %s[%d] = \"\";\n", c_name, len + 1);
                 }
@@ -506,6 +583,21 @@ var_decl:
             fprintf(out, "long long %s = %lldLL;\n", c_name, init_v);
         }
         free($2);
+    }
+    ;
+
+var_ref:
+    IDENTIFIER {
+        $$ = make_var_ref($1, NULL, 0);
+        free($1);
+    }
+    | IDENTIFIER LPAREN NUMBER RPAREN {
+        $$ = make_var_ref($1, NULL, $3);
+        free($1);
+    }
+    | IDENTIFIER LPAREN IDENTIFIER RPAREN {
+        $$ = make_var_ref($1, $3, 0);
+        free($1); free($3);
     }
     ;
 
@@ -557,33 +649,33 @@ rel_op:
     ;
 
 simple_condition:
-    IDENTIFIER rel_op NUMBER {
-        strncpy($$.left_var, $1, 63); $$.left_var[63] = '\0';
+    var_ref rel_op NUMBER {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
         strncpy($$.op, $2, 3); $$.op[3] = '\0';
         $$.right_type = OP_NUM;
         $$.right_num = $3;
-        free($1);
     }
-    | IDENTIFIER rel_op DEC_LITERAL {
-        strncpy($$.left_var, $1, 63); $$.left_var[63] = '\0';
+    | var_ref rel_op DEC_LITERAL {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
         strncpy($$.op, $2, 3); $$.op[3] = '\0';
         $$.right_type = OP_DEC;
         $$.right_dec = $3;
-        free($1);
     }
-    | IDENTIFIER rel_op STRING_LITERAL {
-        strncpy($$.left_var, $1, 63); $$.left_var[63] = '\0';
+    | var_ref rel_op STRING_LITERAL {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
         strncpy($$.op, $2, 3); $$.op[3] = '\0';
         $$.right_type = OP_STR;
         $$.right_str = $3;
-        free($1);
     }
-    | IDENTIFIER rel_op IDENTIFIER {
-        strncpy($$.left_var, $1, 63); $$.left_var[63] = '\0';
+    | var_ref rel_op var_ref {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
         strncpy($$.op, $2, 3); $$.op[3] = '\0';
         $$.right_type = OP_VAR;
-        strncpy($$.right_var, $3, 63); $$.right_var[63] = '\0';
-        free($1); free($3);
+        $$.right_ref = $3;
     }
     ;
 
@@ -606,13 +698,12 @@ stmt_core:
     DISPLAY STRING_LITERAL {
         $$ = new_display_str($2);
     }
-    | DISPLAY IDENTIFIER {
-        if (find_screen($2) != NULL) {
-            $$ = new_display_screen($2);
+    | DISPLAY var_ref {
+        if ($2.idx_num == 0 && $2.idx_var[0] == '\0' && find_screen($2.name) != NULL) {
+            $$ = new_display_screen($2.name);
         } else {
             $$ = new_display_var($2);
         }
-        free($2);
     }
     | ACCEPT IDENTIFIER {
         if (find_screen($2) == NULL) {
@@ -621,65 +712,59 @@ stmt_core:
         }
         $$ = new_accept_screen($2);
         free($2);
-    }    
-    | MOVE NUMBER TO IDENTIFIER {
-        Symbol *s = find_symbol($4);
+    }
+    | MOVE NUMBER TO var_ref {
+        Symbol *s = find_symbol($4.name);
         if (!s || s->type != TYPE_NUM) {
-            fprintf(stderr, "Fout op regel %d: Kan getal niet plaatsen in '%s'\n", yylineno, $4);
+            fprintf(stderr, "Fout op regel %d: Kan getal niet plaatsen in '%s'\n", yylineno, $4.name);
             exit(1);
         }
         $$ = new_move_num($4, $2);
-        free($4);
     }
-    | MOVE DEC_LITERAL TO IDENTIFIER {
-        Symbol *s = find_symbol($4);
+    | MOVE DEC_LITERAL TO var_ref {
+        Symbol *s = find_symbol($4.name);
         if (!s || s->type != TYPE_NUM) {
-            fprintf(stderr, "Fout op regel %d: Kan bedrag niet plaatsen in '%s'\n", yylineno, $4);
+            fprintf(stderr, "Fout op regel %d: Kan bedrag niet plaatsen in '%s'\n", yylineno, $4.name);
             exit(1);
         }
         $$ = new_move_dec($4, $2);
-        free($4);
     }
-    | MOVE SPACES_KW TO IDENTIFIER {
-        Symbol *s = find_symbol($4);
-        if (!s || s->type != TYPE_STR) {
-            fprintf(stderr, "Fout op regel %d: Kan SPACES niet plaatsen in '%s'\n", yylineno, $4);
-            exit(1);
-        }
-        $$ = new_move_str($4, strdup("\"\""));
-        free($4);
-    }
-    | MOVE ZEROS_KW TO IDENTIFIER {
-        Symbol *s = find_symbol($4);
-        if (!s || s->type != TYPE_NUM) {
-            fprintf(stderr, "Fout op regel %d: Kan ZEROS niet plaatsen in '%s'\n", yylineno, $4);
-            exit(1);
-        }
-        $$ = new_move_num($4, 0);
-        free($4);
-    }
-    | MOVE IDENTIFIER TO IDENTIFIER {
-        Symbol *src = find_symbol($2);
-        Symbol *dest = find_symbol($4);
+    | MOVE var_ref TO var_ref {
+        Symbol *src = find_symbol($2.name);
+        Symbol *dest = find_symbol($4.name);
         if (!src || !dest) {
             fprintf(stderr, "Fout op regel %d: Onbekende variabele in MOVE\n", yylineno);
             exit(1);
         }
         if (src->type != dest->type) {
-            fprintf(stderr, "Fout op regel %d: Kan '%s' niet kopiëren naar '%s' (ongelijk type)\n", yylineno, $2, $4);
+            fprintf(stderr, "Fout op regel %d: Kan '%s' niet kopiëren naar '%s' (ongelijk type)\n", yylineno, $2.name, $4.name);
             exit(1);
         }
         $$ = new_move_var($2, $4);
-        free($2); free($4);
     }
-    | MOVE STRING_LITERAL TO IDENTIFIER {
-        Symbol *s = find_symbol($4);
+    | MOVE STRING_LITERAL TO var_ref {
+        Symbol *s = find_symbol($4.name);
         if (!s || s->type != TYPE_STR) {
-            fprintf(stderr, "Fout op regel %d: Kan tekst niet plaatsen in '%s'\n", yylineno, $4);
+            fprintf(stderr, "Fout op regel %d: Kan tekst niet plaatsen in '%s'\n", yylineno, $4.name);
             exit(1);
         }
         $$ = new_move_str($4, $2);
-        free($4);
+    }
+    | MOVE SPACES_KW TO var_ref {
+        Symbol *s = find_symbol($4.name);
+        if (!s || s->type != TYPE_STR) {
+            fprintf(stderr, "Fout op regel %d: Kan SPACES niet plaatsen in '%s'\n", yylineno, $4.name);
+            exit(1);
+        }
+        $$ = new_move_str($4, strdup("\"\""));
+    }
+    | MOVE ZEROS_KW TO var_ref {
+        Symbol *s = find_symbol($4.name);
+        if (!s || s->type != TYPE_NUM) {
+            fprintf(stderr, "Fout op regel %d: Kan ZEROS niet plaatsen in '%s'\n", yylineno, $4.name);
+            exit(1);
+        }
+        $$ = new_move_num($4, 0);
     }
     | ADD NUMBER TO IDENTIFIER {
         Symbol *s = find_symbol($4);
@@ -730,25 +815,32 @@ stmt_core:
     | PERFORM UNTIL condition inner_statements END_PERFORM {
         $$ = new_perform_until($3, $4);
     }
-    | EVALUATE IDENTIFIER when_clauses END_EVALUATE {
-        if (!find_symbol($2)) {
-            fprintf(stderr, "Fout op regel %d: Onbekende variabele '%s' in EVALUATE\n", yylineno, $2);
+    | PERFORM VARYING IDENTIFIER FROM NUMBER BY NUMBER UNTIL condition inner_statements END_PERFORM {
+        $$ = new_perform_varying($3, $5, NULL, $7, $9, $10);
+        free($3);
+    }
+    | PERFORM VARYING IDENTIFIER FROM IDENTIFIER BY NUMBER UNTIL condition inner_statements END_PERFORM {
+        $$ = new_perform_varying($3, 0, $5, $7, $9, $10);
+        free($3); free($5);
+    }
+    | EVALUATE var_ref when_clauses END_EVALUATE {
+        if (!find_symbol($2.name)) {
+            fprintf(stderr, "Fout op regel %d: Onbekende variabele '%s' in EVALUATE\n", yylineno, $2.name);
             exit(1);
         }
         $$ = new_evaluate(0, $2, $3);
-        free($2);
     }
     | EVALUATE TRUE_KW when_true_clauses END_EVALUATE {
-        $$ = new_evaluate(1, NULL, $3);
+        VarRef empty_ref = {0};
+        $$ = new_evaluate(1, empty_ref, $3);
     }
-    | COMPUTE IDENTIFIER EQ expr {
-        Symbol *s = find_symbol($2);
+    | COMPUTE var_ref EQ expr {
+        Symbol *s = find_symbol($2.name);
         if (!s || s->type != TYPE_NUM) {
-            fprintf(stderr, "Fout op regel %d: Doelvariabele '%s' in COMPUTE is geen getal\n", yylineno, $2);
+            fprintf(stderr, "Fout op regel %d: Doelvariabele '%s' in COMPUTE is geen getal\n", yylineno, $2.name);
             exit(1);
         }
         $$ = new_compute($2, $4);
-        free($2);
     }
     | OPEN OUTPUT IDENTIFIER {
         $$ = new_open_file($3, "w");
@@ -841,6 +933,15 @@ stmt_core:
     | STOP RUN {
         $$ = new_stop_run();
     }
+    | STRING_KW string_parts INTO var_ref opt_end_string {
+        $$ = new_string_stmt($2, $4);
+    }
+    | UNSTRING_KW var_ref DELIMITED opt_by SPACES_KW INTO unstring_targets opt_end_unstring {
+        $$ = new_unstring_stmt($2, 1, NULL, $7);
+    }
+    | UNSTRING_KW var_ref DELIMITED opt_by STRING_LITERAL INTO unstring_targets opt_end_unstring {
+        $$ = new_unstring_stmt($2, 0, $5, $7);
+    }
     ;
 
 opt_record_kw: /* leeg */ { $$ = NULL; } | RECORD { $$ = NULL; } ;
@@ -858,14 +959,13 @@ expr:
     | DEC_LITERAL {
         $$ = new_expr_dec($1);
     }
-    | IDENTIFIER {
-        Symbol *s = find_symbol($1);
+    | var_ref {
+        Symbol *s = find_symbol($1.name);
         if (!s || s->type != TYPE_NUM) {
-            fprintf(stderr, "Fout op regel %d: Variabele '%s' is niet gedeclareerd of geen getal\n", yylineno, $1);
+            fprintf(stderr, "Fout op regel %d: Variabele '%s' is niet gedeclareerd of geen getal\n", yylineno, $1.name);
             exit(1);
         }
         $$ = new_expr_var($1);
-        free($1);
     }
     | expr PLUS expr {
         $$ = new_expr_binop('+', $1, $3);
@@ -891,17 +991,19 @@ when_clauses:
 
 when_clause:
     WHEN NUMBER inner_statements {
-        $$ = new_when_val(OP_NUM, $2, NULL, NULL, NULL, $3);
+        VarRef empty = {0};
+        $$ = new_when_val(OP_NUM, $2, NULL, NULL, empty, $3);
     }
     | WHEN DEC_LITERAL inner_statements {
-        $$ = new_when_val(OP_DEC, 0, $2, NULL, NULL, $3);
+        VarRef empty = {0};
+        $$ = new_when_val(OP_DEC, 0, $2, NULL, empty, $3);
     }
     | WHEN STRING_LITERAL inner_statements {
-        $$ = new_when_val(OP_STR, 0, NULL, $2, NULL, $3);
+        VarRef empty = {0};
+        $$ = new_when_val(OP_STR, 0, NULL, $2, empty, $3);
     }
-    | WHEN IDENTIFIER inner_statements {
+    | WHEN var_ref inner_statements {
         $$ = new_when_val(OP_VAR, 0, NULL, NULL, $2, $3);
-        free($2);
     }
     | WHEN OTHER inner_statements {
         $$ = new_when_other($3);
@@ -920,6 +1022,36 @@ when_true_clause:
     | WHEN OTHER inner_statements {
         $$ = new_when_other($3);
     }
+    ;
+
+opt_by:         /* leeg */ | BY ;
+opt_end_string: /* leeg */ | END_STRING ;
+opt_end_unstring: /* leeg */ | END_UNSTRING ;
+
+opt_delimited:
+    /* leeg */ { $$.dtype = 0; $$.dstr = NULL; }
+    | DELIMITED opt_by SIZE_KW { $$.dtype = 0; $$.dstr = NULL; }
+    | DELIMITED opt_by SPACES_KW { $$.dtype = 1; $$.dstr = NULL; }
+    | DELIMITED opt_by STRING_LITERAL { $$.dtype = 2; $$.dstr = $3; }
+    ;
+
+string_parts:
+    string_part { $$ = $1; }
+    | string_parts string_part { $$ = append_string_part($1, $2); }
+    ;
+
+string_part:
+    STRING_LITERAL opt_delimited {
+        $$ = new_string_part_lit($1, $2.dtype, $2.dstr);
+    }
+    | var_ref opt_delimited {
+        $$ = new_string_part_var($1, $2.dtype, $2.dstr);
+    }
+    ;
+
+unstring_targets:
+    var_ref { $$ = new_unstring_target($1); }
+    | unstring_targets var_ref { $$ = append_unstring_target($1, new_unstring_target($2)); }
     ;
 
 %%

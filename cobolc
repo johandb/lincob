@@ -4,7 +4,7 @@ set -e
 # Bepaal de map waarin dit script en de runtime-bestanden staan
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPILER="$SCRIPT_DIR/cobolc-bin"
-RUNTIME_FILES=("$SCRIPT_DIR/cobol_screen.c" "$SCRIPT_DIR/cobol_btree.c")
+RUNTIME_FILES=("$SCRIPT_DIR/cobol_screen.c" "$SCRIPT_DIR/cobol_btree.c" "$SCRIPT_DIR/cobol_string.c")
 
 if [ $# -lt 1 ]; then
     echo "Gebruik: ./cobolc <bestand.cob> [-o <uitvoerbestand>] [--keep-c]"

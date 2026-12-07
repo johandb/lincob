@@ -98,6 +98,17 @@
 "TRUE"              { return TRUE_KW; }
 "END-EVALUATE"      { return END_EVALUATE; }
 
+"OCCURS"            { return OCCURS; }
+"TIMES"             { return TIMES; }
+"VARYING"           { return VARYING; }
+
+"STRING"            { return STRING_KW; }
+"UNSTRING"          { return UNSTRING_KW; }
+"DELIMITED"         { return DELIMITED; }
+"SIZE"              { return SIZE_KW; }
+"END-STRING"        { return END_STRING; }
+"END-UNSTRING"      { return END_UNSTRING; }
+
 ">="                { return GE; }
 "<="                { return LE; }
 "<>"|"!="           { return NE; }

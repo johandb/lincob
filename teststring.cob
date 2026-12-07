@@ -1,0 +1,25 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. VAR-OPS-TEST.
+      *
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 WS-VOORNAAM      PIC X(15) VALUE "Johan".
+       01 WS-ACHTERNAAM    PIC X(20) VALUE "den Boer".
+       01 WS-VOLLEDIG      PIC X(40) VALUE SPACES.
+       01 WS-DEEL-1        PIC X(15) VALUE SPACES.
+       01 WS-DEEL-2        PIC X(20) VALUE SPACES.
+
+       PROCEDURE DIVISION.
+           STRING WS-VOORNAAM DELIMITED BY SPACE
+                  " "         DELIMITED BY SIZE
+                  WS-ACHTERNAAM DELIMITED BY SIZE
+                  INTO WS-VOLLEDIG
+           END-STRING.
+           DISPLAY WS-VOLLEDIG.
+
+           UNSTRING WS-VOLLEDIG DELIMITED BY " "
+                    INTO WS-DEEL-1 WS-DEEL-2
+           END-UNSTRING.
+           DISPLAY WS-DEEL-1.
+           DISPLAY WS-DEEL-2.
+           STOP RUN.

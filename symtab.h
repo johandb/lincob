@@ -7,13 +7,6 @@ typedef enum {
 } VarType;
 
 typedef struct {
-    char screen_name[64];
-    char c_name[64];
-    int blank_screen;
-    int item_count;
-} ScreenEntry;
-
-typedef struct {
     char cobol_name[64];
     char c_name[64];
     VarType type;
@@ -25,9 +18,9 @@ typedef struct {
     char parent_record[64]; /* Leeg voor normale vars, naam van 01-record voor 05-velden */
     int is_group;           /* 1 als het een 01-groepsrecord is, anders 0 */
     int is_signed;          /* 1 als PIC begint met S (bijv. S9(4)V99), anders 0 */
+    int occurs;             /* 0 = gewone variabele, > 0 = array grootte */
 } Symbol;
 
-// In symtab.h binnen typedef struct { ... } FileEntry;
 typedef struct {
     char file_name[64];
     char c_fp_name[64];     /* Bij LINE SEQUENTIAL: fp_..., bij INDEXED: bt_... */
@@ -38,6 +31,13 @@ typedef struct {
     char key_name[64];      /* Naam van RECORD KEY veld */
     char status_name[64];   /* Naam van FILE STATUS variabele (of leeg) */
 } FileEntry;
+
+typedef struct {
+    char screen_name[64];
+    char c_name[64];
+    int blank_screen;
+    int item_count;
+} ScreenEntry;
 
 void add_file(const char *file_name, const char *filename_str);
 void set_file_record(const char *file_name, const char *record_var);
@@ -54,6 +54,9 @@ void to_c_name(const char *src, char *dest);
 void add_symbol(const char *name, VarType type, int len, int scale, int is_edited, int has_dot, int is_signed, const char *pic_pattern);
 Symbol* find_symbol(const char *name);
 long long pow10_int(int exp);
+
+void set_symbol_occurs(const char *name, int count);
+void format_var_ref(const char *var_name, const char *idx_var, int idx_num, char *out_buf);
 
 void add_screen(const char *screen_name);
 ScreenEntry* find_screen(const char *screen_name);

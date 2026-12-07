@@ -42,6 +42,7 @@ void add_symbol(const char *name, VarType type, int len, int scale, int is_edite
     symtab[sym_count].is_edited = is_edited;
     symtab[sym_count].has_dot = has_dot;
     symtab[sym_count].is_signed = is_signed;
+    symtab[sym_count].occurs = 0;
 
     if (pic_pattern != NULL) {
         strncpy(symtab[sym_count].pic_pattern, pic_pattern, 63);
@@ -50,7 +51,6 @@ void add_symbol(const char *name, VarType type, int len, int scale, int is_edite
         symtab[sym_count].pic_pattern[0] = '\0';
     }
 
-    /* Standaardwaarden voor samengestelde records (01 / 05) */
     symtab[sym_count].parent_record[0] = '\0';
     symtab[sym_count].is_group = 0;
 
@@ -70,6 +70,27 @@ long long pow10_int(int exp) {
     long long res = 1;
     for (int i = 0; i < exp; i++) res *= 10;
     return res;
+}
+
+void set_symbol_occurs(const char *name, int count) {
+    Symbol *s = find_symbol(name);
+    if (s) s->occurs = count;
+}
+
+void format_var_ref(const char *var_name, const char *idx_var, int idx_num, char *out_buf) {
+    Symbol *s = find_symbol(var_name);
+    if (!s) {
+        snprintf(out_buf, 128, "%.127s", var_name);
+        return;
+    }
+    if (idx_var && idx_var[0] != '\0') {
+        Symbol *idx_s = find_symbol(idx_var);
+        snprintf(out_buf, 128, "%.58s[(%.58s) - 1]", s->c_name, idx_s ? idx_s->c_name : idx_var);
+    } else if (idx_num > 0) {
+        snprintf(out_buf, 128, "%.63s[%d]", s->c_name, idx_num - 1);
+    } else {
+        snprintf(out_buf, 128, "%.63s", s->c_name);
+    }
 }
 
 void add_file(const char *file_name, const char *filename_str) {
@@ -132,7 +153,6 @@ void set_symbol_parent(const char *child_name, const char *parent_name) {
         child->parent_record[63] = '\0';
         parent->is_group = 1;
 
-        /* Maak de C-naam direct geschikt voor de struct (bijv. klant_record.klant_id) */
         char p_c[64], c_c[64];
         to_c_name(parent->cobol_name, p_c);
         to_c_name(child->cobol_name, c_c);
@@ -168,13 +188,8 @@ void set_file_indexed(const char *file_name, int access_mode, const char *key_na
     f->status_name[63] = '\0';
 }
 
-int get_file_count(void) { 
-    return file_count; 
-}
-
-FileEntry* get_file_by_index(int idx) { 
-    return &filetab[idx]; 
-}
+int get_file_count(void) { return file_count; }
+FileEntry* get_file_by_index(int idx) { return &filetab[idx]; }
 
 void add_screen(const char *screen_name) {
     if (screen_count >= 32) {

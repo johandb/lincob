@@ -3,7 +3,14 @@
 
 #include <stdio.h>
 
-/* 1. Expressie-types en struct voor COMPUTE */
+/* 1. Variabele-referentie (met optionele array-index voor OCCURS) */
+typedef struct {
+    char name[64];
+    char idx_var[64];
+    int idx_num;
+} VarRef;
+
+/* 2. Expressie-types en struct voor COMPUTE */
 typedef enum {
     EXPR_NUM,
     EXPR_DEC,
@@ -16,7 +23,7 @@ typedef struct ExprNode {
     union {
         int num;
         char *dec_str;
-        char var_name[64];
+        VarRef var_ref;
         struct {
             char op;
             struct ExprNode *left;
@@ -25,10 +32,12 @@ typedef struct ExprNode {
     } data;
 } ExprNode;
 
-/* 2. Statement-types voor de AST */
+/* 3. Statement-types voor de AST */
 typedef enum {
     NODE_DISPLAY_STR,
     NODE_DISPLAY_VAR,
+    NODE_DISPLAY_SCREEN,
+    NODE_ACCEPT_SCREEN,
     NODE_MOVE_NUM,
     NODE_MOVE_STR,
     NODE_MOVE_DEC,
@@ -38,9 +47,10 @@ typedef enum {
     NODE_MUL_NUM,
     NODE_DIV_NUM,
     NODE_COMPUTE,
-    NODE_EVALUATE,
     NODE_IF,
+    NODE_EVALUATE,
     NODE_PERFORM_UNTIL,
+    NODE_PERFORM_VARYING,
     NODE_PERFORM_PARA,
     NODE_PARAGRAPH,
     NODE_OPEN_FILE,
@@ -54,11 +64,11 @@ typedef enum {
     NODE_READ_RANDOM,
     NODE_READ_NEXT,
     NODE_START_INDEXED,
-    NODE_DISPLAY_SCREEN,
-    NODE_ACCEPT_SCREEN
+    NODE_STRING,
+    NODE_UNSTRING,
 } NodeType;
 
-/* 3. Voorwaarden voor IF en PERFORM UNTIL (met AND / OR ondersteuning) */
+/* 4. Voorwaarden voor IF, PERFORM UNTIL en EVALUATE */
 typedef enum {
     COND_SIMPLE,
     COND_AND,
@@ -75,45 +85,61 @@ typedef enum {
 typedef struct Condition {
     CondType type;
     /* Voor COND_SIMPLE */
-    char left_var[64];
+    VarRef left_ref;
     char op[4];          /* "==", ">", "<", ">=", "<=", "!=" */
     OperandType right_type;
     int right_num;
     char *right_dec;
     char *right_str;
-    char right_var[64];
+    VarRef right_ref;
     /* Voor COND_AND / COND_OR */
     struct Condition *left;
     struct Condition *right;
 } Condition;
 
+/* 5. Takken voor EVALUATE / WHEN */
 typedef struct WhenBranch {
-    int is_other;           /* 1 bij WHEN OTHER */
-    OperandType val_type;   /* OP_NUM, OP_DEC, OP_STR, OP_VAR (bij EVALUATE <var>) */
+    int is_other;
+    OperandType val_type;
     int num_val;
     char *dec_val;
     char *str_val;
-    char var_val[64];
-    Condition *cond;        /* Gebruikt bij EVALUATE TRUE */
+    VarRef var_ref;
+    Condition *cond;
     struct ASTNode *body;
     struct WhenBranch *next;
 } WhenBranch;
 
-/* 4. De hoofd-node van de Abstract Syntax Tree */
+typedef struct StringPart {
+    int is_literal;         /* 1 = STRING_LITERAL, 0 = VarRef */
+    char *literal_str;
+    VarRef var_ref;
+    int delim_type;         /* 0 = SIZE, 1 = SPACE, 2 = LITERAL */
+    char *delim_str;
+    struct StringPart *next;
+} StringPart;
+
+typedef struct UnstringTarget {
+    VarRef var_ref;
+    struct UnstringTarget *next;
+} UnstringTarget;
+
+/* 6. De hoofd-node van de Abstract Syntax Tree */
 typedef struct ASTNode {
     NodeType type;
     struct ASTNode *next;
 
     union {
         char *str_val;
-        struct { char var_name[64]; } display_var;
-        struct { char var_name[64]; int num; } move_num;
-        struct { char var_name[64]; char *str; } move_str;
-        struct { char var_name[64]; char *dec_str; } move_dec;
-        struct { char src_var[64]; char dest_var[64]; } move_var;
+        VarRef display_var;
+        struct { char screen_name[64]; } screen_stmt;
+        struct { VarRef target; int num; } move_num;
+        struct { VarRef target; char *str; } move_str;
+        struct { VarRef target; char *dec_str; } move_dec;
+        struct { VarRef src; VarRef dest; } move_var;
         struct { char var_name[64]; int num; } add_num;
         struct {
-            char target_var[64];
+            VarRef target;
             struct ExprNode *expr;
         } compute_stmt;
         struct {
@@ -122,9 +148,22 @@ typedef struct ASTNode {
             struct ASTNode *else_branch;
         } if_stmt;
         struct {
+            int is_true;
+            VarRef subject_ref;
+            WhenBranch *branches;
+        } eval_stmt;
+        struct {
             Condition *cond;
             struct ASTNode *body;
         } perform_stmt;
+        struct {
+            char var_name[64];
+            int from_num;
+            char from_var[64];
+            int by_num;
+            Condition *until_cond;
+            struct ASTNode *body;
+        } perform_varying;
         struct { char para_name[64]; } perform_para;
         struct {
             char name[64];
@@ -139,54 +178,65 @@ typedef struct ASTNode {
         } read_file;
         struct { char file_name[64]; } close_file;
         struct {
-            char target_name[64]; /* Recordnaam bij WRITE/REWRITE, bestandsnaam bij DELETE/READ */
+            char target_name[64];
             struct ASTNode *invalid_branch;
             struct ASTNode *not_invalid_branch;
         } idx_io;
         struct {
             char file_name[64];
-            int op; /* 1 = EQ, 2 = GT, 3 = GE */
+            int op;
             char key_name[64];
             struct ASTNode *invalid_branch;
             struct ASTNode *not_invalid_branch;
-        } start_stmt;    
-        struct { 
-            char screen_name[64]; 
-        } screen_stmt;    
+        } start_stmt;
         struct {
-            int is_true;            /* 1 bij EVALUATE TRUE, 0 bij EVALUATE <var> */
-            char subject_var[64];   /* Variabele bij EVALUATE <var> */
-            WhenBranch *branches;
-        } eval_stmt;
+            StringPart *parts;
+            VarRef dest;
+        } string_stmt;
+        struct {
+            VarRef src;
+            int delim_is_space;
+            char *delim_str;
+            UnstringTarget *targets;
+        } unstring_stmt;
 
     } data;
 } ASTNode;
 
-/* 5. Hulpfunctie voor decimale schaling (ook gebruikt in cobol.y) */
+/* 7. Hulpfuncties en AST-constructie */
 long long parse_scaled_decimal(const char *dec_str, int target_scale);
+VarRef make_var_ref(const char *name, const char *idx_var, int idx_num);
 
-/* 6. Functie-declaraties voor AST-constructie */
 ExprNode* new_expr_num(int num);
 ExprNode* new_expr_dec(char *dec_str);
-ExprNode* new_expr_var(const char *var_name);
+ExprNode* new_expr_var(VarRef ref);
 ExprNode* new_expr_binop(char op, ExprNode *left, ExprNode *right);
 
 Condition* new_cond_simple(Condition base);
 Condition* new_cond_logic(CondType type, Condition *left, Condition *right);
 
+WhenBranch* new_when_val(OperandType type, int num, char *dec_str, char *str, VarRef ref, ASTNode *body);
+WhenBranch* new_when_cond(Condition *cond, ASTNode *body);
+WhenBranch* new_when_other(ASTNode *body);
+WhenBranch* append_when(WhenBranch *list, WhenBranch *branch);
+ASTNode* new_evaluate(int is_true, VarRef subject_ref, WhenBranch *branches);
+
 ASTNode* new_display_str(char *str);
-ASTNode* new_display_var(const char *var_name);
-ASTNode* new_move_num(const char *var_name, int num);
-ASTNode* new_move_str(const char *var_name, char *str);
-ASTNode* new_move_dec(const char *var_name, char *dec_str);
-ASTNode* new_move_var(const char *src_var, const char *dest_var);
+ASTNode* new_display_var(VarRef ref);
+ASTNode* new_display_screen(const char *screen_name);
+ASTNode* new_accept_screen(const char *screen_name);
+ASTNode* new_move_num(VarRef target, int num);
+ASTNode* new_move_str(VarRef target, char *str);
+ASTNode* new_move_dec(VarRef target, char *dec_str);
+ASTNode* new_move_var(VarRef src, VarRef dest);
 ASTNode* new_add_num(const char *var_name, int num);
 ASTNode* new_sub_num(const char *var_name, int num);
 ASTNode* new_mul_num(const char *var_name, int num);
 ASTNode* new_div_num(const char *var_name, int num);
-ASTNode* new_compute(const char *target_var, ExprNode *expr);
+ASTNode* new_compute(VarRef target, ExprNode *expr);
 ASTNode* new_if(Condition *cond, ASTNode *then_b, ASTNode *else_b);
 ASTNode* new_perform_until(Condition *cond, ASTNode *body);
+ASTNode* new_perform_varying(const char *var, int from_num, const char *from_var, int by_num, Condition *cond, ASTNode *body);
 ASTNode* new_perform_para(const char *para_name);
 ASTNode* new_paragraph(const char *name, ASTNode *body);
 ASTNode* new_open_file(const char *file_name, const char *mode);
@@ -203,15 +253,15 @@ ASTNode* new_read_random(const char *file_name, ASTNode *invalid_b, ASTNode *not
 ASTNode* new_read_next(const char *file_name, ASTNode *at_end_b, ASTNode *not_at_end_b);
 ASTNode* new_start_indexed(const char *file_name, int op, const char *key_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
 
-ASTNode* new_display_screen(const char *screen_name);
-ASTNode* new_accept_screen(const char *screen_name);
-
-WhenBranch* new_when_val(OperandType type, int num, char *dec_str, char *str, const char *var, ASTNode *body);
-WhenBranch* new_when_cond(Condition *cond, ASTNode *body);
-WhenBranch* new_when_other(ASTNode *body);
-WhenBranch* append_when(WhenBranch *list, WhenBranch *branch);
-ASTNode* new_evaluate(int is_true, const char *subject_var, WhenBranch *branches);
-
 void generate_c_code(ASTNode *root, FILE *out);
+
+StringPart* new_string_part_lit(char *lit, int delim_type, char *delim_str);
+StringPart* new_string_part_var(VarRef ref, int delim_type, char *delim_str);
+StringPart* append_string_part(StringPart *list, StringPart *part);
+ASTNode* new_string_stmt(StringPart *parts, VarRef dest);
+
+UnstringTarget* new_unstring_target(VarRef ref);
+UnstringTarget* append_unstring_target(UnstringTarget *list, UnstringTarget *t);
+ASTNode* new_unstring_stmt(VarRef src, int delim_is_space, char *delim_str, UnstringTarget *targets);
 
 #endif
