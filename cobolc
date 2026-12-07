@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -e
+
+# Bepaal de map waarin dit script en de runtime-bestanden staan
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+COMPILER="$SCRIPT_DIR/cobolc-bin"
+RUNTIME_FILES=("$SCRIPT_DIR/cobol_screen.c" "$SCRIPT_DIR/cobol_btree.c")
+
+if [ $# -lt 1 ]; then
+    echo "Gebruik: ./cobolc <bestand.cob> [-o <uitvoerbestand>] [--keep-c]"
+    exit 1
+fi
+
+INPUT_FILE=""
+OUTPUT_FILE=""
+KEEP_C=0
+
+# Verwerk command-line argumenten
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -o)
+            OUTPUT_FILE="$2"
+            shift 2
+            ;;
+        --keep-c)
+            KEEP_C=1
+            shift
+            ;;
+        *)
+            INPUT_FILE="$1"
+            shift
+            ;;
+    esac
+done
+
+if [ ! -f "$INPUT_FILE" ]; then
+    echo "Fout: Bestand '$INPUT_FILE' niet gevonden."
+    exit 1
+fi
+
+# Bepaal standaard uitvoernaam als -o niet is opgegeven (bijv. testform.cob -> testform)
+if [ -z "$OUTPUT_FILE" ]; then
+    BASENAME="$(basename "$INPUT_FILE")"
+    OUTPUT_FILE="${BASENAME%.*}"
+fi
+
+# Stap 1: Compileer COBOL naar tijdelijke C-code
+"$COMPILER" "$INPUT_FILE"
+
+# Stap 2: Compileer C-code + runtime-bibliotheken met GCC
+gcc -Wall -Wextra -g -I"$SCRIPT_DIR" output.c "${RUNTIME_FILES[@]}" -o "$OUTPUT_FILE" -lncurses
+
+# Stap 3: Ruim output.c op (tenzij --keep-c is meegegeven)
+if [ "$KEEP_C" -eq 0 ]; then
+    rm -f output.c
+else
+    mv output.c "${OUTPUT_FILE}.c"
+fi
+
+echo "Succesvol gecompileerd: $OUTPUT_FILE"

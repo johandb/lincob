@@ -18,3 +18,4 @@
            CLOSE MIJN-BESTAND.
            DISPLAY "Klaar met schrijven!".
            STOP RUN.
+

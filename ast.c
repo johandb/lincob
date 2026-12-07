@@ -209,6 +209,22 @@ ASTNode* new_stop_run(void) {
     return n;
 }
 
+ASTNode* new_display_screen(const char *screen_name) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_DISPLAY_SCREEN;
+    strncpy(n->data.screen_stmt.screen_name, screen_name, 63);
+    n->data.screen_stmt.screen_name[63] = '\0';
+    return n;
+}
+
+ASTNode* new_accept_screen(const char *screen_name) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_ACCEPT_SCREEN;
+    strncpy(n->data.screen_stmt.screen_name, screen_name, 63);
+    n->data.screen_stmt.screen_name[63] = '\0';
+    return n;
+}
+
 ASTNode* append_node(ASTNode *list, ASTNode *node) {
     if (!list) return node;
     ASTNode *curr = list;
@@ -757,7 +773,31 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 break;
             }
 
+            case NODE_DISPLAY_SCREEN: {
+                ScreenEntry *scr = find_screen(node->data.screen_stmt.screen_name);
+                if (!scr) {
+                    fprintf(stderr, "Fout: Onbekend scherm '%s'\n", node->data.screen_stmt.screen_name);
+                    exit(1);
+                }
+                fprintf(out, "cob_screen_display(%s, %d, %d);\n",
+                        scr->c_name, scr->item_count, scr->blank_screen);
+                break;
+            }
+
+            case NODE_ACCEPT_SCREEN: {
+                ScreenEntry *scr = find_screen(node->data.screen_stmt.screen_name);
+                if (!scr) {
+                    fprintf(stderr, "Fout: Onbekend scherm '%s'\n", node->data.screen_stmt.screen_name);
+                    exit(1);
+                }
+                fprintf(out, "cob_screen_accept(%s, %d);\n",
+                        scr->c_name, scr->item_count);
+                break;
+            }            
+
             case NODE_STOP_RUN:
+                fprintf(out, "cob_screen_close();\n");
+                print_indent(out, indent);
                 fprintf(out, "exit(0);\n");
                 break;
         }

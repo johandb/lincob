@@ -7,6 +7,13 @@ typedef enum {
 } VarType;
 
 typedef struct {
+    char screen_name[64];
+    char c_name[64];
+    int blank_screen;
+    int item_count;
+} ScreenEntry;
+
+typedef struct {
     char cobol_name[64];
     char c_name[64];
     VarType type;
@@ -47,5 +54,8 @@ void to_c_name(const char *src, char *dest);
 void add_symbol(const char *name, VarType type, int len, int scale, int is_edited, int has_dot, int is_signed, const char *pic_pattern);
 Symbol* find_symbol(const char *name);
 long long pow10_int(int exp);
+
+void add_screen(const char *screen_name);
+ScreenEntry* find_screen(const char *screen_name);
 
 #endif

@@ -52,7 +52,9 @@ typedef enum {
     NODE_DELETE_INDEXED,
     NODE_READ_RANDOM,
     NODE_READ_NEXT,
-    NODE_START_INDEXED
+    NODE_START_INDEXED,
+    NODE_DISPLAY_SCREEN,
+    NODE_ACCEPT_SCREEN
 } NodeType;
 
 /* 3. Voorwaarden voor IF en PERFORM UNTIL (met AND / OR ondersteuning) */
@@ -134,7 +136,10 @@ typedef struct ASTNode {
             char key_name[64];
             struct ASTNode *invalid_branch;
             struct ASTNode *not_invalid_branch;
-        } start_stmt;        
+        } start_stmt;    
+        struct { 
+            char screen_name[64]; 
+        } screen_stmt;    
     } data;
 } ASTNode;
 
@@ -178,6 +183,9 @@ ASTNode* new_delete_indexed(const char *file_name, ASTNode *invalid_b, ASTNode *
 ASTNode* new_read_random(const char *file_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
 ASTNode* new_read_next(const char *file_name, ASTNode *at_end_b, ASTNode *not_at_end_b);
 ASTNode* new_start_indexed(const char *file_name, int op, const char *key_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
+
+ASTNode* new_display_screen(const char *screen_name);
+ASTNode* new_accept_screen(const char *screen_name);
 
 void generate_c_code(ASTNode *root, FILE *out);
 

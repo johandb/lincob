@@ -8,6 +8,11 @@
 %option caseless noyywrap nounput noinput yylineno
 
 %%
+"SCREEN"            { return SCREEN; }
+"BLANK"             { return BLANK; }
+"COLUMN"|"COL"      { return COLUMN; }
+"USING"             { return USING; }
+"ACCEPT"            { return ACCEPT; }
 
 "ENVIRONMENT"       { return ENVIRONMENT; }
 "INPUT-OUTPUT"      { return INPUT_OUTPUT; }

@@ -56,12 +56,12 @@ FILE* preprocess_cobol(const char *input_filename) {
             continue;
         }
 
-        /* Alles na kolom 72 (index 72) afkappen */
-        if (len > 72) {
-            line[72] = '\0';
+        /* Alles na kolom 80 (index 80) afkappen */
+        if (len > 80) {
+            line[80] = '\0';
         }
 
-        /* Schrijf alleen kolom 8 t/m 72 (vanaf index 7) naar het tijdelijke bestand */
+        /* Schrijf alleen kolom 8 t/m 80 (vanaf index 7) naar het tijdelijke bestand */
         fprintf(temp, "%s\n", &line[7]);
     }
 

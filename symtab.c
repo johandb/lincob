@@ -10,6 +10,9 @@ static int sym_count = 0;
 static FileEntry filetab[32];
 static int file_count = 0;
 
+static ScreenEntry screentab[32];
+static int screen_count = 0;
+
 void to_c_name(const char *src, char *dest) {
     int i;
     for (i = 0; src[i] != '\0' && i < 63; i++) {
@@ -165,5 +168,36 @@ void set_file_indexed(const char *file_name, int access_mode, const char *key_na
     f->status_name[63] = '\0';
 }
 
-int get_file_count(void) { return file_count; }
-FileEntry* get_file_by_index(int idx) { return &filetab[idx]; }
+int get_file_count(void) { 
+    return file_count; 
+}
+
+FileEntry* get_file_by_index(int idx) { 
+    return &filetab[idx]; 
+}
+
+void add_screen(const char *screen_name) {
+    if (screen_count >= 32) {
+        fprintf(stderr, "Fout: Te veel schermen gedeclareerd\n");
+        exit(1);
+    }
+    strncpy(screentab[screen_count].screen_name, screen_name, 63);
+    screentab[screen_count].screen_name[63] = '\0';
+
+    char clean[64];
+    to_c_name(screen_name, clean);
+    snprintf(screentab[screen_count].c_name, 64, "scr_%.59s", clean);
+
+    screentab[screen_count].blank_screen = 0;
+    screentab[screen_count].item_count = 0;
+    screen_count++;
+}
+
+ScreenEntry* find_screen(const char *screen_name) {
+    for (int i = 0; i < screen_count; i++) {
+        if (strcasecmp(screentab[i].screen_name, screen_name) == 0) {
+            return &screentab[i];
+        }
+    }
+    return NULL;
+}

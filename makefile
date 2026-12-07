@@ -1,66 +1,66 @@
 CC = gcc
 CFLAGS = -Wall -Wextra -g
+LDFLAGS = -lncurses
+RUNTIME = cobol_screen.c
 LEX = flex
 YACC = bison
 
-TARGET = cobolc
+TARGET = cobolc-bin
 OBJS = cobol.tab.o lex.yy.o preproc.o ast.o symtab.o cobol_btree.o
 
-# Standaard doel: bouw de compiler
 all: $(TARGET)
 
-# Link alle objectbestanden tot de uiteindelijke compiler
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) -o $(TARGET) $(OBJS)
 
-# Genereer de parser (cobol.tab.c en cobol.tab.h) met Bison
 cobol.tab.c cobol.tab.h: cobol.y
 	$(YACC) -d cobol.y
 
-# Genereer de lexer (lex.yy.c) met Flex, afhankelijk van de Bison header
 lex.yy.c: cobol.l cobol.tab.h
 	$(LEX) cobol.l
 
-# Compileer alle C-bestanden naar objectbestanden (.o)
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-test: testhello testdec	testklant testread testsign testall testindex testindexall
+test: testhello testdec testklant testread testsign testall testindex testindexall testform
 
-testhello: $(TARGET) testhello.cob
+testhello: $(TARGET) testhello.cob $(RUNTIME)
 	./$(TARGET) testhello.cob
-	$(CC) $(CFLAGS) output.c -o testhello
+	$(CC) $(CFLAGS) output.c $(RUNTIME) -o testhello $(LDFLAGS)
 
-testdec: $(TARGET) testdec.cob
+testdec: $(TARGET) testdec.cob $(RUNTIME)
 	./$(TARGET) testdec.cob
-	$(CC) $(CFLAGS) output.c -o testdec
+	$(CC) $(CFLAGS) output.c $(RUNTIME) -o testdec $(LDFLAGS)
 
-testklant: $(TARGET) testklant.cob
+testklant: $(TARGET) testklant.cob $(RUNTIME)
 	./$(TARGET) testklant.cob
-	$(CC) $(CFLAGS) output.c -o testklant
+	$(CC) $(CFLAGS) output.c $(RUNTIME) -o testklant $(LDFLAGS)
 
-testread: $(TARGET) testread.cob
+testread: $(TARGET) testread.cob $(RUNTIME)
 	./$(TARGET) testread.cob
-	$(CC) $(CFLAGS) output.c -o testread
+	$(CC) $(CFLAGS) output.c $(RUNTIME) -o testread $(LDFLAGS)
 
-testsign: $(TARGET) testsign.cob
+testsign: $(TARGET) testsign.cob $(RUNTIME)
 	./$(TARGET) testsign.cob
-	$(CC) $(CFLAGS) output.c -o testsign
+	$(CC) $(CFLAGS) output.c $(RUNTIME) -o testsign $(LDFLAGS)
 
-testall: $(TARGET) testall.cob
+testall: $(TARGET) testall.cob $(RUNTIME)
 	./$(TARGET) testall.cob
-	$(CC) $(CFLAGS) output.c -o testall
+	$(CC) $(CFLAGS) output.c $(RUNTIME) -o testall $(LDFLAGS)
 
-testindex: $(TARGET) testindex.cob cobol_btree.c
+testindex: $(TARGET) testindex.cob cobol_btree.c $(RUNTIME)
 	./$(TARGET) testindex.cob
-	$(CC) $(CFLAGS) output.c cobol_btree.c -o testindex
+	$(CC) $(CFLAGS) output.c cobol_btree.c $(RUNTIME) -o testindex $(LDFLAGS)
 
-testindexall: $(TARGET) testindexall.cob cobol_btree.c
+testindexall: $(TARGET) testindexall.cob cobol_btree.c $(RUNTIME)
 	./$(TARGET) testindexall.cob
-	$(CC) $(CFLAGS) output.c cobol_btree.c -o testindexall
+	$(CC) $(CFLAGS) output.c cobol_btree.c $(RUNTIME) -o testindexall $(LDFLAGS)
+
+testform: $(TARGET) testform.cob $(RUNTIME)
+	./$(TARGET) testform.cob
+	$(CC) $(CFLAGS) output.c $(RUNTIME) -o testform $(LDFLAGS)
 
 clean:
-	rm -f $(TARGET) $(OBJS) cobol.tab.c cobol.tab.h lex.yy.c output.c testhello testdec testklant testsign testread uitvoer.txt testall testindex testindexall
+	rm -f $(TARGET) $(OBJS) cobol_screen.o cobol.tab.c cobol.tab.h lex.yy.c output.c testhello testdec testklant testsign testread uitvoer.txt testall testindex testindexall testform
 
 .PHONY: all test clean
-

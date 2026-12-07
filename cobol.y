@@ -18,6 +18,9 @@ FILE* preprocess_cobol(const char *input_filename);
 void yyerror(const char *s);
 FILE *out;
 char current_01_record[64] = "";
+
+ScreenEntry *current_screen = NULL;
+
 %}
 
 %define parse.error verbose
@@ -56,6 +59,7 @@ char current_01_record[64] = "";
 %token INDEXED ACCESS MODE RANDOM DYNAMIC RECORD KEY STATUS I_O
 %token INVALID NEXT REWRITE DELETE START
 %token END_WRITE END_REWRITE END_DELETE END_START
+%token SCREEN BLANK COLUMN USING ACCEPT
 
 %left OR
 %left AND
@@ -82,7 +86,7 @@ id_division:
     IDENTIFICATION DIVISION DOT
     PROGRAM_ID DOT IDENTIFIER DOT {
         fprintf(out, "/* Gegenereerd uit COBOL programma: %s */\n", $6);
-        fprintf(out, "#include <stdio.h>\n#include <string.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include \"cobol_btree.h\"\n\n");
+        fprintf(out, "#include <stdio.h>\n#include <string.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include \"cobol_btree.h\"\n#include \"cobol_screen.h\"\n\n");
         free($6);
     }
     ;
@@ -152,7 +156,67 @@ opt_access_mode:
     ;
 
 data_division:
-    | DATA DIVISION DOT file_section working_storage
+    | DATA DIVISION DOT file_section working_storage screen_section
+    ;
+
+screen_section:
+    /* leeg */
+    | SCREEN SECTION DOT screen_entries {
+        if (current_screen != NULL) {
+            fprintf(out, "};\n\n");
+            current_screen = NULL;
+        }
+    }
+    ;
+
+screen_entries:
+    /* leeg */
+    | screen_entries screen_header
+    | screen_entries screen_item
+    ;
+
+screen_header:
+    NUMBER IDENTIFIER DOT {
+        if (current_screen != NULL) {
+            fprintf(out, "};\n\n");
+        }
+        add_screen($2);
+        current_screen = find_screen($2);
+        fprintf(out, "ScreenField %s[] = {\n", current_screen->c_name);
+        free($2);
+    }
+    ;
+
+screen_item:
+    NUMBER BLANK SCREEN DOT {
+        if (current_screen) current_screen->blank_screen = 1;
+    }
+    | NUMBER LINE NUMBER COLUMN NUMBER VALUE STRING_LITERAL DOT {
+        if (current_screen) {
+            fprintf(out, "    { SCR_LABEL, %d, %d, 0, 0, %s, NULL, NULL },\n", $3, $5, $7);
+            current_screen->item_count++;
+        }
+        free($7);
+    }
+    | NUMBER LINE NUMBER COLUMN NUMBER PIC PIC_PATTERN USING IDENTIFIER DOT {
+        Symbol *s = find_symbol($9);
+        if (!s) {
+            fprintf(stderr, "Fout op regel %d: Onbekende variabele '%s' in SCREEN SECTION\n", yylineno, $9);
+            exit(1);
+        }
+        if (current_screen) {
+            if (s->type == TYPE_STR) {
+                fprintf(out, "    { SCR_INPUT_STR, %d, %d, %d, 0, NULL, %s, NULL },\n",
+                        $3, $5, s->length, s->c_name);
+            } else {
+                fprintf(out, "    { SCR_INPUT_NUM, %d, %d, %d, %d, NULL, NULL, &%s },\n",
+                        $3, $5, s->length, s->scale, s->c_name);
+            }
+            current_screen->item_count++;
+        }
+        free($7);
+        free($9);
+    }
     ;
 
 file_section:
@@ -416,9 +480,21 @@ stmt_core:
         $$ = new_display_str($2);
     }
     | DISPLAY IDENTIFIER {
-        $$ = new_display_var($2);
+        if (find_screen($2) != NULL) {
+            $$ = new_display_screen($2);
+        } else {
+            $$ = new_display_var($2);
+        }
         free($2);
     }
+    | ACCEPT IDENTIFIER {
+        if (find_screen($2) == NULL) {
+            fprintf(stderr, "Fout op regel %d: Onbekend scherm '%s' bij ACCEPT\n", yylineno, $2);
+            exit(1);
+        }
+        $$ = new_accept_screen($2);
+        free($2);
+    }    
     | MOVE NUMBER TO IDENTIFIER {
         Symbol *s = find_symbol($4);
         if (!s || s->type != TYPE_NUM) {
