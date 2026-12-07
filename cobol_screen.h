@@ -18,6 +18,8 @@ typedef struct {
     long long *num_ptr;
 } ScreenField;
 
+extern long long ws_crt_status;
+
 void cob_screen_display(ScreenField *fields, int count, int blank_screen);
 void cob_screen_accept(ScreenField *fields, int count);
 void cob_screen_close(void);

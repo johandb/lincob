@@ -3,7 +3,79 @@
 #include <string.h>
 #include <stdlib.h>
 
+long long ws_crt_status = 0;
 static int screen_initialized = 0;
+
+static long long scr_pow10(int exp) {
+    long long r = 1;
+    for (int i = 0; i < exp; i++) r *= 10;
+    return r;
+}
+
+static void format_scaled_num(long long val, int len, int scale, char *out, size_t out_sz) {
+    (void)len;
+    if (scale <= 0) {
+        snprintf(out, out_sz, "%lld", val);
+        return;
+    }
+    if (scale > 18) scale = 18;
+
+    long long div = scr_pow10(scale);
+    long long whole = llabs(val / div);
+    long long frac = llabs(val % div);
+    const char *sign = (val < 0) ? "-" : "";
+    snprintf(out, out_sz, "%s%lld.%0*lld", sign, whole, scale, frac);
+}
+
+/* Zet ingetypte tekst (bijv. "19.95" of "19,95") om naar geschaalde long long */
+static long long parse_scaled_input(const char *str, int scale) {
+    if (scale <= 0) return atoll(str);
+
+    char tmp[128];
+    strncpy(tmp, str, sizeof(tmp) - 1);
+    tmp[sizeof(tmp) - 1] = '\0';
+
+    /* Vervang eventuele komma door een punt */
+    for (char *p = tmp; *p; p++) {
+        if (*p == ',') *p = '.';
+    }
+
+    char *dot = strchr(tmp, '.');
+    long long whole = 0;
+    long long frac = 0;
+    int frac_digits = 0;
+
+    if (dot) {
+        *dot = '\0';
+        whole = atoll(tmp);
+        char *fpart = dot + 1;
+        frac_digits = (int)strlen(fpart);
+        if (frac_digits > scale) {
+            fpart[scale] = '\0';
+            frac_digits = scale;
+        }
+        frac = atoll(fpart);
+    } else {
+        whole = atoll(tmp);
+    }
+
+    while (frac_digits < scale) {
+        frac *= 10;
+        frac_digits++;
+    }
+
+    long long sign = (tmp[0] == '-') ? -1 : 1;
+    return sign * (llabs(whole) * scr_pow10(scale) + frac);
+}
+
+static void save_field_value(ScreenField *f, const char *buf) {
+    if (f->type == SCR_INPUT_STR) {
+        strncpy(f->str_ptr, buf, (size_t)f->len);
+        f->str_ptr[f->len] = '\0';
+    } else {
+        *(f->num_ptr) = parse_scaled_input(buf, f->scale);
+    }
+}
 
 static void ensure_screen_init(void) {
     if (!screen_initialized) {
@@ -11,6 +83,7 @@ static void ensure_screen_init(void) {
         cbreak();
         noecho();
         keypad(stdscr, TRUE);
+        set_escdelay(25); /* Zorg dat ESC direct reageert zonder vertraging */
         curs_set(1);
         screen_initialized = 1;
     }
@@ -27,14 +100,18 @@ void cob_screen_display(ScreenField *fields, int count, int blank_screen) {
     ensure_screen_init();
     if (blank_screen) clear();
 
+    char fmt_buf[128];
     for (int i = 0; i < count; i++) {
         ScreenField *f = &fields[i];
+        int disp_width = (f->scale > 0) ? f->len + 1 : f->len; /* +1 voor decimale punt */
+
         if (f->type == SCR_LABEL && f->label_text) {
             mvprintw(f->line - 1, f->col - 1, "%s", f->label_text);
         } else if (f->type == SCR_INPUT_STR && f->str_ptr) {
-            mvprintw(f->line - 1, f->col - 1, "%-*s", f->len, f->str_ptr);
+            mvprintw(f->line - 1, f->col - 1, "%-*s", disp_width, f->str_ptr);
         } else if (f->type == SCR_INPUT_NUM && f->num_ptr) {
-            mvprintw(f->line - 1, f->col - 1, "%-*lld", f->len, *(f->num_ptr));
+            format_scaled_num(*(f->num_ptr), f->len, f->scale, fmt_buf, sizeof(fmt_buf));
+            mvprintw(f->line - 1, f->col - 1, "%-*s", disp_width, fmt_buf);
         }
     }
     refresh();
@@ -62,16 +139,17 @@ void cob_screen_accept(ScreenField *fields, int count) {
         if (f->type == SCR_INPUT_STR) {
             strncpy(buf, f->str_ptr, (size_t)f->len);
         } else {
-            snprintf(buf, sizeof(buf), "%lld", *(f->num_ptr));
+            format_scaled_num(*(f->num_ptr), f->len, f->scale, buf, sizeof(buf));
         }
 
         size_t len = strlen(buf);
         size_t pos = len;
-        size_t max_len = (size_t)f->len;
+        /* Bij decimale velden (scale > 0) is er 1 extra karakterruimte voor de '.' */
+        size_t max_len = (size_t)((f->scale > 0) ? f->len + 1 : f->len);
 
         while (1) {
             attron(A_UNDERLINE);
-            mvprintw(f->line - 1, f->col - 1, "%-*s", f->len, buf);
+            mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, buf);
             attroff(A_UNDERLINE);
             move(f->line - 1, f->col - 1 + (int)pos);
             refresh();
@@ -86,54 +164,52 @@ void cob_screen_accept(ScreenField *fields, int count) {
             } else if (ch == KEY_END) {
                 pos = len;
             } else if (ch == '\t' || ch == KEY_DOWN) {
-                if (f->type == SCR_INPUT_STR) {
-                    strncpy(f->str_ptr, buf, max_len);
-                    f->str_ptr[max_len] = '\0';
-                } else {
-                    *(f->num_ptr) = atoll(buf);
-                }
-                mvprintw(f->line - 1, f->col - 1, "%-*s", f->len, buf);
+                save_field_value(f, buf);
+                mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, buf);
                 cur = (cur + 1) % num_inputs;
                 break;
             } else if (ch == KEY_UP) {
-                if (f->type == SCR_INPUT_STR) {
-                    strncpy(f->str_ptr, buf, max_len);
-                    f->str_ptr[max_len] = '\0';
-                } else {
-                    *(f->num_ptr) = atoll(buf);
-                }
-                mvprintw(f->line - 1, f->col - 1, "%-*s", f->len, buf);
+                save_field_value(f, buf);
+                mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, buf);
                 cur = (cur - 1 + num_inputs) % num_inputs;
                 break;
             } else if (ch == '\n' || ch == KEY_ENTER) {
-                if (f->type == SCR_INPUT_STR) {
-                    strncpy(f->str_ptr, buf, max_len);
-                    f->str_ptr[max_len] = '\0';
-                } else {
-                    *(f->num_ptr) = atoll(buf);
-                }
-                mvprintw(f->line - 1, f->col - 1, "%-*s", f->len, buf);
+                save_field_value(f, buf);
+                mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, buf);
                 refresh();
+                ws_crt_status = 0; /* Normale ENTER */
+                return;
+            } else if (ch == 27) {
+                /* ESC-toets: sluit direct af met status 2005 */
+                save_field_value(f, buf);
+                ws_crt_status = 2005;
+                return;
+            } else if (ch >= KEY_F(1) && ch <= KEY_F(12)) {
+                /* Functietoetsen F1..F12: sluit af met 1001..1012 */
+                save_field_value(f, buf);
+                ws_crt_status = 1000 + (ch - KEY_F(1) + 1);
                 return;
             } else if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
-                /* Verwijder teken links van cursor en schuif rest naar links */
                 if (pos > 0) {
                     memmove(&buf[pos - 1], &buf[pos], len - pos + 1);
                     pos--;
                     len--;
                 }
             } else if (ch == KEY_DC) {
-                /* Delete-toets: verwijder teken OP de cursor */
                 if (pos < len) {
                     memmove(&buf[pos], &buf[pos + 1], len - pos);
                     len--;
                 }
             } else if (ch >= 32 && ch <= 126 && len < max_len) {
-                /* Alleen cijfers toestaan bij numerieke velden */
-                if (f->type == SCR_INPUT_NUM && (ch < '0' || ch > '9')) {
-                    continue;
+                if (f->type == SCR_INPUT_NUM) {
+                    int is_digit = (ch >= '0' && ch <= '9');
+                    int is_dec_sep = (f->scale > 0 && (ch == '.' || ch == ',') &&
+                                      strchr(buf, '.') == NULL && strchr(buf, ',') == NULL);
+                    int is_minus = (ch == '-' && pos == 0 && strchr(buf, '-') == NULL);
+                    if (!is_digit && !is_dec_sep && !is_minus) {
+                        continue;
+                    }
                 }
-                /* Schuif bestaande tekst naar rechts en voeg nieuw teken in */
                 memmove(&buf[pos + 1], &buf[pos], len - pos + 1);
                 buf[pos] = (char)ch;
                 pos++;

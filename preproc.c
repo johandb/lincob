@@ -56,9 +56,9 @@ FILE* preprocess_cobol(const char *input_filename) {
             continue;
         }
 
-        /* Alles na kolom 80 (index 80) afkappen */
-        if (len > 80) {
-            line[80] = '\0';
+        /* Alles na kolom 120 (index 120) afkappen */
+        if (len > 120) {
+            line[120] = '\0';
         }
 
         /* Schrijf alleen kolom 8 t/m 80 (vanaf index 7) naar het tijdelijke bestand */

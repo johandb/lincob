@@ -1,27 +1,32 @@
        IDENTIFICATION DIVISION.
-       PROGRAM-ID. KLANT-FORMULIER.
+       PROGRAM-ID. PRIJS-INVOER.
 
        DATA DIVISION.
        WORKING-STORAGE SECTION.
-       01 WS-ID        PIC 9(5).
-       01 WS-NAAM      PIC X(20) VALUE "Jan de Vries".
-       01 WS-LEEFTIJD  PIC 9(3)  VALUE 35.
+       01 WS-ARTIKEL   PIC X(15) VALUE "Toetsenbord".
+       01 WS-PRIJS     PIC 9(4)V99 VALUE 49.95.
+       01 WS-AANTAL    PIC 9(3) VALUE 2.
+       01 WS-TOTAAL    PIC 9(6)V99 VALUE 0.
 
        SCREEN SECTION.
-       01 KLANT-SCHERM.
+       01 PRIJS-SCHERM.
           05 BLANK SCREEN.
-          05 LINE 3 COLUMN 5 VALUE "=== KLANTGEGEVENS INVOEREN ===".
-          05 LINE 5 COLUMN 5 VALUE "Id       :".
-          05 LINE 5 COLUMN 16 PIC 9(5) USING WS-ID.
-          05 LINE 6 COLUMN 5 VALUE "Naam     :".
-          05 LINE 6 COLUMN 16 PIC X(20) USING WS-NAAM.
-          05 LINE 7 COLUMN 5 VALUE "Leeftijd :".
-          05 LINE 7 COLUMN 16 PIC 9(3) USING WS-LEEFTIJD.
-          05 LINE 9 COLUMN 5 
-               VALUE "[TAB] Volgend veld  [ENTER] Opslaan".
+          05 LINE 2 COLUMN 5 VALUE "=== ARTIKEL & PRIJS INVOER ===".
+          05 LINE 4 COLUMN 5 VALUE "Artikel :".
+          05 LINE 4 COLUMN 16 PIC X(15) USING WS-ARTIKEL.
+          05 LINE 5 COLUMN 5 VALUE "Prijs   :".
+          05 LINE 5 COLUMN 16 PIC 9(4)V99 USING WS-PRIJS.
+          05 LINE 6 COLUMN 5 VALUE "Aantal  :".
+          05 LINE 6 COLUMN 16 PIC 9(3) USING WS-AANTAL.
+          05 LINE 8 COLUMN 5 VALUE "[ENTER] Bereken  [F3] Opslaan  [ESC] Stop".
 
        PROCEDURE DIVISION.
-           DISPLAY KLANT-SCHERM.
-           ACCEPT KLANT-SCHERM.
-           DISPLAY WS-NAAM.
+           PERFORM UNTIL WS-CRT-STATUS = 2005
+              DISPLAY PRIJS-SCHERM
+              ACCEPT PRIJS-SCHERM
+              IF WS-CRT-STATUS = 1003
+                 COMPUTE WS-TOTAAL = WS-PRIJS * WS-AANTAL
+                 MOVE 2005 TO WS-CRT-STATUS
+              END-IF
+           END-PERFORM.
            STOP RUN.

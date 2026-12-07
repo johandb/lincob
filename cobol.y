@@ -87,6 +87,7 @@ id_division:
     PROGRAM_ID DOT IDENTIFIER DOT {
         fprintf(out, "/* Gegenereerd uit COBOL programma: %s */\n", $6);
         fprintf(out, "#include <stdio.h>\n#include <string.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include \"cobol_btree.h\"\n#include \"cobol_screen.h\"\n\n");
+        add_symbol("WS-CRT-STATUS", TYPE_NUM, 4, 0, 0, 0, 0, "9(4)");
         free($6);
     }
     ;
