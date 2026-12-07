@@ -3,30 +3,24 @@
 
        DATA DIVISION.
        WORKING-STORAGE SECTION.
-       01 WS-ARTIKEL   PIC X(15) VALUE "Toetsenbord".
-       01 WS-PRIJS     PIC 9(4)V99 VALUE 49.95.
-       01 WS-AANTAL    PIC 9(3) VALUE 2.
-       01 WS-TOTAAL    PIC 9(6)V99 VALUE 0.
+       01 WS-KLANT.
+          05 WS-KLANT-ID    PIC 9(4)    VALUE 1001.
+          05 WS-KLANT-NAAM  PIC X(20)   VALUE "Jan de Vries".
+          05 WS-KLANT-SALDO PIC 9(5)V99 VALUE 250.50.
 
        SCREEN SECTION.
-       01 PRIJS-SCHERM.
+       01 KLANT-SCHERM.
           05 BLANK SCREEN.
-          05 LINE 2 COLUMN 5 VALUE "=== ARTIKEL & PRIJS INVOER ===".
-          05 LINE 4 COLUMN 5 VALUE "Artikel :".
-          05 LINE 4 COLUMN 16 PIC X(15) USING WS-ARTIKEL.
-          05 LINE 5 COLUMN 5 VALUE "Prijs   :".
-          05 LINE 5 COLUMN 16 PIC 9(4)V99 USING WS-PRIJS.
-          05 LINE 6 COLUMN 5 VALUE "Aantal  :".
-          05 LINE 6 COLUMN 16 PIC 9(3) USING WS-AANTAL.
-          05 LINE 8 COLUMN 5 VALUE "[ENTER] Bereken  [F3] Opslaan  [ESC] Stop".
+          05 LINE 4 COLUMN 5  VALUE "ID    :".
+          05 LINE 4 COLUMN 14 PIC 9(4)    USING WS-KLANT-ID.
+          05 LINE 5 COLUMN 5  VALUE "Naam  :".
+          05 LINE 5 COLUMN 14 PIC X(20)   USING WS-KLANT-NAAM.
+          05 LINE 6 COLUMN 5  VALUE "Saldo :".
+          05 LINE 6 COLUMN 14 PIC 9(5)V99 USING WS-KLANT-SALDO.
 
        PROCEDURE DIVISION.
-           PERFORM UNTIL WS-CRT-STATUS = 2005
-              DISPLAY PRIJS-SCHERM
-              ACCEPT PRIJS-SCHERM
-              IF WS-CRT-STATUS = 1003
-                 COMPUTE WS-TOTAAL = WS-PRIJS * WS-AANTAL
-                 MOVE 2005 TO WS-CRT-STATUS
-              END-IF
-           END-PERFORM.
+           DISPLAY KLANT-SCHERM.
+           ACCEPT KLANT-SCHERM.
+
            STOP RUN.
+

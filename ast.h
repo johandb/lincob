@@ -38,6 +38,7 @@ typedef enum {
     NODE_MUL_NUM,
     NODE_DIV_NUM,
     NODE_COMPUTE,
+    NODE_EVALUATE,
     NODE_IF,
     NODE_PERFORM_UNTIL,
     NODE_PERFORM_PARA,
@@ -85,6 +86,18 @@ typedef struct Condition {
     struct Condition *left;
     struct Condition *right;
 } Condition;
+
+typedef struct WhenBranch {
+    int is_other;           /* 1 bij WHEN OTHER */
+    OperandType val_type;   /* OP_NUM, OP_DEC, OP_STR, OP_VAR (bij EVALUATE <var>) */
+    int num_val;
+    char *dec_val;
+    char *str_val;
+    char var_val[64];
+    Condition *cond;        /* Gebruikt bij EVALUATE TRUE */
+    struct ASTNode *body;
+    struct WhenBranch *next;
+} WhenBranch;
 
 /* 4. De hoofd-node van de Abstract Syntax Tree */
 typedef struct ASTNode {
@@ -140,6 +153,12 @@ typedef struct ASTNode {
         struct { 
             char screen_name[64]; 
         } screen_stmt;    
+        struct {
+            int is_true;            /* 1 bij EVALUATE TRUE, 0 bij EVALUATE <var> */
+            char subject_var[64];   /* Variabele bij EVALUATE <var> */
+            WhenBranch *branches;
+        } eval_stmt;
+
     } data;
 } ASTNode;
 
@@ -186,6 +205,12 @@ ASTNode* new_start_indexed(const char *file_name, int op, const char *key_name, 
 
 ASTNode* new_display_screen(const char *screen_name);
 ASTNode* new_accept_screen(const char *screen_name);
+
+WhenBranch* new_when_val(OperandType type, int num, char *dec_str, char *str, const char *var, ASTNode *body);
+WhenBranch* new_when_cond(Condition *cond, ASTNode *body);
+WhenBranch* new_when_other(ASTNode *body);
+WhenBranch* append_when(WhenBranch *list, WhenBranch *branch);
+ASTNode* new_evaluate(int is_true, const char *subject_var, WhenBranch *branches);
 
 void generate_c_code(ASTNode *root, FILE *out);
 

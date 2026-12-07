@@ -13,6 +13,11 @@
 "COLUMN"|"COL"      { return COLUMN; }
 "USING"             { return USING; }
 "ACCEPT"            { return ACCEPT; }
+"FOREGROUND-COLOR"  { return FOREGROUND_COLOR; }
+"BACKGROUND-COLOR"  { return BACKGROUND_COLOR; }
+"BOX"               { return BOX; }
+"WIDTH"             { return WIDTH; }
+"HEIGHT"            { return HEIGHT; }
 
 "ENVIRONMENT"       { return ENVIRONMENT; }
 "INPUT-OUTPUT"      { return INPUT_OUTPUT; }
@@ -87,6 +92,11 @@
 "STOP"              { return STOP; }
 "RUN"               { return RUN; }
 "COMPUTE"           { return COMPUTE; }
+"EVALUATE"          { return EVALUATE; }
+"WHEN"              { return WHEN; }
+"OTHER"             { return OTHER; }
+"TRUE"              { return TRUE_KW; }
+"END-EVALUATE"      { return END_EVALUATE; }
 
 ">="                { return GE; }
 "<="                { return LE; }

@@ -77,16 +77,75 @@ static void save_field_value(ScreenField *f, const char *buf) {
     }
 }
 
+static int has_colors_enabled = 0;
+
+static short map_cobol_color(int c) {
+    switch (c) {
+        case 0: return COLOR_BLACK;
+        case 1: return COLOR_BLUE;
+        case 2: return COLOR_GREEN;
+        case 3: return COLOR_CYAN;
+        case 4: return COLOR_RED;
+        case 5: return COLOR_MAGENTA;
+        case 6: return COLOR_YELLOW;
+        case 7: return COLOR_WHITE;
+        default: return COLOR_WHITE;
+    }
+}
+
 static void ensure_screen_init(void) {
     if (!screen_initialized) {
         initscr();
         cbreak();
         noecho();
         keypad(stdscr, TRUE);
-        set_escdelay(25); /* Zorg dat ESC direct reageert zonder vertraging */
+        set_escdelay(25);
         curs_set(1);
+
+        if (has_colors()) {
+            start_color();
+            has_colors_enabled = 1;
+
+            /* Initialiseer exact 64 kleurparen (8 voorgrond x 8 achtergrond) */
+            for (int f = 0; f < 8; f++) {
+                for (int b = 0; b < 8; b++) {
+                    short pair_id = (short)(f * 8 + b + 1); /* 1..64 */
+                    init_pair(pair_id, map_cobol_color(f), map_cobol_color(b));
+                }
+            }
+        }
         screen_initialized = 1;
     }
+}
+
+static attr_t get_color_attr(int fg, int bg) {
+    if (!has_colors_enabled || (fg < 0 && bg < 0)) return 0;
+    int f = (fg >= 0 && fg <= 7) ? fg : 7; /* Standaard wit */
+    int b = (bg >= 0 && bg <= 7) ? bg : 0; /* Standaard zwart */
+    short pair_id = (short)(f * 8 + b + 1);
+    return COLOR_PAIR(pair_id);
+}
+
+/* Tekent een strak kader met ncurses lijntekens */
+static void draw_box(int line, int col, int width, int height) {
+    if (width < 2 || height < 2) return;
+    int r1 = line - 1;
+    int c1 = col - 1;
+    int r2 = r1 + height - 1;
+    int c2 = c1 + width - 1;
+
+    mvaddch(r1, c1, ACS_ULCORNER);
+    mvhline(r1, c1 + 1, ACS_HLINE, width - 2);
+    mvaddch(r1, c2, ACS_URCORNER);
+
+    for (int r = r1 + 1; r < r2; r++) {
+        mvaddch(r, c1, ACS_VLINE);
+        mvaddch(r, c2, ACS_VLINE);
+    }
+
+    mvaddch(r2, c1, ACS_LLCORNER);
+    mvhline(r2, c1 + 1, ACS_HLINE, width - 2);
+    mvaddch(r2, c2, ACS_LRCORNER);
 }
 
 void cob_screen_close(void) {
@@ -103,16 +162,23 @@ void cob_screen_display(ScreenField *fields, int count, int blank_screen) {
     char fmt_buf[128];
     for (int i = 0; i < count; i++) {
         ScreenField *f = &fields[i];
-        int disp_width = (f->scale > 0) ? f->len + 1 : f->len; /* +1 voor decimale punt */
+        int disp_width = (f->scale > 0) ? f->len + 1 : f->len;
+        attr_t col_attr = get_color_attr(f->fg, f->bg);
 
-        if (f->type == SCR_LABEL && f->label_text) {
+        if (col_attr) attron(col_attr);
+
+        if (f->type == SCR_BOX) {
+            draw_box(f->line, f->col, f->len, f->height);
+        } else if (f->type == SCR_LABEL && f->label_text) {
             mvprintw(f->line - 1, f->col - 1, "%s", f->label_text);
-        } else if (f->type == SCR_INPUT_STR && f->str_ptr) {
+        } else if ((f->type == SCR_INPUT_STR || f->type == SCR_OUTPUT_STR) && f->str_ptr) {
             mvprintw(f->line - 1, f->col - 1, "%-*s", disp_width, f->str_ptr);
-        } else if (f->type == SCR_INPUT_NUM && f->num_ptr) {
+        } else if ((f->type == SCR_INPUT_NUM || f->type == SCR_OUTPUT_NUM) && f->num_ptr) {
             format_scaled_num(*(f->num_ptr), f->len, f->scale, fmt_buf, sizeof(fmt_buf));
             mvprintw(f->line - 1, f->col - 1, "%-*s", disp_width, fmt_buf);
         }
+
+        if (col_attr) attroff(col_attr);
     }
     refresh();
 }
@@ -122,18 +188,20 @@ void cob_screen_accept(ScreenField *fields, int count) {
     int input_indices[64];
     int num_inputs = 0;
 
+    
     for (int i = 0; i < count; i++) {
-        if (fields[i].type != SCR_LABEL && num_inputs < 64) {
+        if ((fields[i].type == SCR_INPUT_STR || fields[i].type == SCR_INPUT_NUM) && num_inputs < 64) {
             input_indices[num_inputs++] = i;
         }
     }
     if (num_inputs == 0) return;
-
+    
     int cur = 0;
     char buf[256];
-
+    
     while (1) {
         ScreenField *f = &fields[input_indices[cur]];
+        attr_t col_attr = get_color_attr(f->fg, f->bg);
         memset(buf, 0, sizeof(buf));
 
         if (f->type == SCR_INPUT_STR) {
@@ -148,9 +216,9 @@ void cob_screen_accept(ScreenField *fields, int count) {
         size_t max_len = (size_t)((f->scale > 0) ? f->len + 1 : f->len);
 
         while (1) {
-            attron(A_UNDERLINE);
+            attron(A_UNDERLINE | col_attr);
             mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, buf);
-            attroff(A_UNDERLINE);
+            attroff(A_UNDERLINE | col_attr);
             move(f->line - 1, f->col - 1 + (int)pos);
             refresh();
 
@@ -165,17 +233,23 @@ void cob_screen_accept(ScreenField *fields, int count) {
                 pos = len;
             } else if (ch == '\t' || ch == KEY_DOWN) {
                 save_field_value(f, buf);
+                if (col_attr) attron(col_attr);
                 mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, buf);
+                if (col_attr) attroff(col_attr);
                 cur = (cur + 1) % num_inputs;
                 break;
             } else if (ch == KEY_UP) {
                 save_field_value(f, buf);
+                if (col_attr) attron(col_attr);
                 mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, buf);
+                if (col_attr) attroff(col_attr);
                 cur = (cur - 1 + num_inputs) % num_inputs;
                 break;
             } else if (ch == '\n' || ch == KEY_ENTER) {
                 save_field_value(f, buf);
+                if (col_attr) attron(col_attr);
                 mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, buf);
+                if (col_attr) attroff(col_attr);
                 refresh();
                 ws_crt_status = 0; /* Normale ENTER */
                 return;

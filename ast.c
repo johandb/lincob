@@ -324,6 +324,54 @@ ASTNode* new_compute(const char *target_var, ExprNode *expr) {
     return n;
 }
 
+WhenBranch* new_when_val(OperandType type, int num, char *dec_str, char *str, const char *var, ASTNode *body) {
+    WhenBranch *w = calloc(1, sizeof(WhenBranch));
+    w->val_type = type;
+    w->num_val = num;
+    w->dec_val = dec_str;
+    w->str_val = str;
+    if (var) {
+        strncpy(w->var_val, var, 63);
+        w->var_val[63] = '\0';
+    }
+    w->body = body;
+    return w;
+}
+
+WhenBranch* new_when_cond(Condition *cond, ASTNode *body) {
+    WhenBranch *w = calloc(1, sizeof(WhenBranch));
+    w->cond = cond;
+    w->body = body;
+    return w;
+}
+
+WhenBranch* new_when_other(ASTNode *body) {
+    WhenBranch *w = calloc(1, sizeof(WhenBranch));
+    w->is_other = 1;
+    w->body = body;
+    return w;
+}
+
+WhenBranch* append_when(WhenBranch *list, WhenBranch *branch) {
+    if (!list) return branch;
+    WhenBranch *curr = list;
+    while (curr->next) curr = curr->next;
+    curr->next = branch;
+    return list;
+}
+
+ASTNode* new_evaluate(int is_true, const char *subject_var, WhenBranch *branches) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_EVALUATE;
+    n->data.eval_stmt.is_true = is_true;
+    if (subject_var) {
+        strncpy(n->data.eval_stmt.subject_var, subject_var, 63);
+        n->data.eval_stmt.subject_var[63] = '\0';
+    }
+    n->data.eval_stmt.branches = branches;
+    return n;
+}
+
 static void get_status_c_expr(FileEntry *f, char *out_buf) {
     if (f->status_name[0] != '\0') {
         Symbol *st = find_symbol(f->status_name);
@@ -464,6 +512,11 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
             case NODE_MOVE_VAR: {
                 Symbol *src = find_symbol(node->data.move_var.src_var);
                 Symbol *dest = find_symbol(node->data.move_var.dest_var);
+                if (src->is_group && dest->is_group) {
+                    fprintf(out, "memcpy(&%s, &%s, sizeof(%s) < sizeof(%s) ? sizeof(%s) : sizeof(%s));\n",
+                            dest->c_name, src->c_name, dest->c_name, src->c_name, dest->c_name, src->c_name);
+                    break;
+                }
                 if (src->type == TYPE_NUM) {
                     if (src->scale == dest->scale) {
                         fprintf(out, "%s = %s;\n", dest->c_name, src->c_name);
@@ -541,6 +594,40 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 }
                 fprintf(out, "}\n");
                 break;
+
+            case NODE_EVALUATE: {
+                WhenBranch *w = node->data.eval_stmt.branches;
+                int first = 1;
+                while (w) {
+                    if (!first) print_indent(out, indent);
+                    if (w->is_other) {
+                        fprintf(out, "%s{\n", first ? "" : "else ");
+                    } else {
+                        fprintf(out, "%sif (", first ? "" : "else ");
+                        if (node->data.eval_stmt.is_true) {
+                            gen_condition(w->cond, out);
+                        } else {
+                            Condition tmp = {0};
+                            tmp.type = COND_SIMPLE;
+                            strncpy(tmp.left_var, node->data.eval_stmt.subject_var, 63);
+                            strcpy(tmp.op, "==");
+                            tmp.right_type = w->val_type;
+                            tmp.right_num = w->num_val;
+                            tmp.right_dec = w->dec_val;
+                            tmp.right_str = w->str_val;
+                            strncpy(tmp.right_var, w->var_val, 63);
+                            gen_condition(&tmp, out);
+                        }
+                        fprintf(out, ") {\n");
+                    }
+                    gen_nodes(w->body, out, indent + 1);
+                    print_indent(out, indent);
+                    fprintf(out, "}\n");
+                    first = 0;
+                    w = w->next;
+                }
+                break;
+            }
 
             case NODE_PERFORM_UNTIL:
                 fprintf(out, "while (!(");
@@ -909,3 +996,4 @@ static void gen_condition(Condition *cond, FILE *out) {
         }
     }
 }
+
