@@ -131,6 +131,16 @@ void cob_bt_open(CobolBTreeFile *f, const char *filename, const char *mode,
         uint8_t buf[PAGE_SIZE];
         read_page(f->fp, 0, buf);
         memcpy(&f->hdr, buf, sizeof(BTreeHeader));
+
+        /* Controleer of het bestaande bestand bij dit COBOL-record past */
+        if (f->hdr.key_len != key_len || f->hdr.rec_len != rec_len || f->hdr.key_offset != key_off) {
+            fprintf(stderr, "Fout: Bestand '%s' heeft een andere recordindeling (verwacht key=%u/rec=%u, bestand heeft key=%u/rec=%u).\n",
+                    filename, key_len, rec_len, f->hdr.key_len, f->hdr.rec_len);
+            fclose(f->fp);
+            f->fp = NULL;
+            set_status(f, "39"); /* Standaard COBOL File Status 39: Conflict in bestandsattributen */
+            return;
+        }
     }
 
     f->cur_leaf_offset = f->hdr.first_leaf_offset;

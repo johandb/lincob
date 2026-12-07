@@ -116,6 +116,9 @@
 "("                 { return LPAREN; }
 ")"                 { return RPAREN; }
 
+"SPACES"|"SPACE"            { return SPACES_KW; }
+"ZEROS"|"ZEROES"|"ZERO"     { return ZEROS_KW; }
+
 S?[9XZ](\([0-9]+\)|[9XZ])*(\.[9Z](\([0-9]+\)|[9Z])*)?(V9(\([0-9]+\)|9*))? { 
     yylval.str = strdup(yytext); 
     return PIC_PATTERN; 

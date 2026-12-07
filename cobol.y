@@ -94,6 +94,7 @@ static void append_struct_init(const char *val_str) {
 %token SCREEN BLANK COLUMN USING ACCEPT
 %token FOREGROUND_COLOR BACKGROUND_COLOR BOX WIDTH HEIGHT
 %token EVALUATE WHEN OTHER TRUE_KW END_EVALUATE
+%token SPACES_KW ZEROS_KW
 
 %left OR
 %left AND
@@ -377,6 +378,12 @@ opt_value:
     | VALUE STRING_LITERAL {
         $$.has_val = 1; $$.is_dec = 0; $$.num_val = 0; $$.str_val = $2;
     }
+    | VALUE SPACES_KW {
+        $$.has_val = 1; $$.is_dec = 0; $$.num_val = 0; $$.str_val = strdup("\"\"");
+    }
+    | VALUE ZEROS_KW {
+        $$.has_val = 1; $$.is_dec = 0; $$.num_val = 0; $$.str_val = NULL;
+    }
     ;
 
 working_storage:
@@ -631,6 +638,24 @@ stmt_core:
             exit(1);
         }
         $$ = new_move_dec($4, $2);
+        free($4);
+    }
+    | MOVE SPACES_KW TO IDENTIFIER {
+        Symbol *s = find_symbol($4);
+        if (!s || s->type != TYPE_STR) {
+            fprintf(stderr, "Fout op regel %d: Kan SPACES niet plaatsen in '%s'\n", yylineno, $4);
+            exit(1);
+        }
+        $$ = new_move_str($4, strdup("\"\""));
+        free($4);
+    }
+    | MOVE ZEROS_KW TO IDENTIFIER {
+        Symbol *s = find_symbol($4);
+        if (!s || s->type != TYPE_NUM) {
+            fprintf(stderr, "Fout op regel %d: Kan ZEROS niet plaatsen in '%s'\n", yylineno, $4);
+            exit(1);
+        }
+        $$ = new_move_num($4, 0);
         free($4);
     }
     | MOVE IDENTIFIER TO IDENTIFIER {

@@ -1,4 +1,4 @@
-/* Gegenereerd uit COBOL programma: PRIJS-INVOER */
+/* Gegenereerd uit COBOL programma: KLANT-BEHEER */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -6,59 +6,99 @@
 #include "cobol_btree.h"
 #include "cobol_screen.h"
 
-char ws_artikel[16] = "Toetsenbord";
-long long ws_prijs = 4995LL;
-long long ws_aantal = 2LL;
-long long ws_totaal = 0LL;
-long long ws_saldo = 0LL;
-char ws_naam[21] = "Johan den Boer";
-ScreenField scr_klant_scherm[] = {
-    { SCR_BOX, 2, 3, 48, 10, 0, 6, -1, NULL, NULL, NULL },
-    { SCR_LABEL, 3, 5, 0, 0, 0, 7, 4, "KLANTBEHEER SYSTEEM", NULL, NULL },
-    { SCR_LABEL, 5, 5, 0, 0, 0, 3, -1, "Klantnaam :", NULL, NULL },
-    { SCR_INPUT_STR, 5, 18, 20, 0, 0, 7, 1, NULL, ws_naam, NULL },
-    { SCR_LABEL, 6, 5, 0, 0, 0, 3, -1, "Saldo     :", NULL, NULL },
-    { SCR_INPUT_NUM, 6, 18, 8, 0, 2, 2, 1, NULL, NULL, &ws_saldo },
-    { SCR_LABEL, 10, 5, 0, 0, 0, 6, -1, "[F3] Opslaan   [ESC] Sluiten", NULL, NULL },
+CobolBTreeFile bt_klant_bestand;
+struct {
+    long long fd_klant_id;
+    char fd_klant_naam[21];
+    long long fd_klant_saldo;
+} fd_klant_record;
+char ws_file_status[3] = "00";
+char ws_melding[41] = "Voer ID in en kies een actie";
+struct {
+    long long ws_klant_id;
+    char ws_klant_naam[21];
+    long long ws_klant_saldo;
+} ws_klant = { 1001LL, "", 0LL };
+ScreenField scr_hoofd_scherm[] = {
+    { SCR_BOX, 2, 3, 54, 12, 0, 6, -1, NULL, NULL, NULL },
+    { SCR_LABEL, 3, 5, 0, 0, 0, 7, 4, "KLANTBEHEER (B-TREE + NCURSES)", NULL, NULL },
+    { SCR_LABEL, 5, 5, 0, 0, 0, 3, -1, "Klant ID :", NULL, NULL },
+    { SCR_INPUT_NUM, 5, 17, 4, 0, 0, 7, 1, NULL, NULL, &ws_klant.ws_klant_id },
+    { SCR_LABEL, 6, 5, 0, 0, 0, 3, -1, "Naam     :", NULL, NULL },
+    { SCR_INPUT_STR, 6, 17, 20, 0, 0, 7, 1, NULL, ws_klant.ws_klant_naam, NULL },
+    { SCR_LABEL, 7, 5, 0, 0, 0, 3, -1, "Saldo    :", NULL, NULL },
+    { SCR_INPUT_NUM, 7, 17, 7, 0, 2, 2, 1, NULL, NULL, &ws_klant.ws_klant_saldo },
+    { SCR_OUTPUT_STR, 9, 5, 40, 0, 0, 6, -1, NULL, ws_melding, NULL },
+    { SCR_LABEL, 11, 5, 0, 0, 0, 3, -1, "[F2] Zoek [F3] Nieuw [F4] Wijzig [F5] Wis [ESC] Stop", NULL, NULL },
 };
 
-ScreenField scr_prijs_scherm[] = {
-    { SCR_LABEL, 4, 5, 0, 0, 0, -1, -1, "Prijs   :", NULL, NULL },
-    { SCR_INPUT_NUM, 4, 16, 6, 0, 2, -1, -1, NULL, NULL, &ws_prijs },
-    { SCR_LABEL, 5, 5, 0, 0, 0, -1, -1, "Aantal  :", NULL, NULL },
-    { SCR_INPUT_NUM, 5, 16, 3, 0, 0, -1, -1, NULL, NULL, &ws_aantal },
-    { SCR_LABEL, 7, 5, 0, 0, 0, -1, -1, "Totaal  :", NULL, NULL },
-    { SCR_OUTPUT_NUM, 7, 16, 8, 0, 2, -1, -1, NULL, NULL, &ws_totaal },
-};
-
-void verwerk_invoer(void);
+void zoek_klant(void);
+void nieuwe_klant(void);
+void wijzig_klant(void);
+void verwijder_klant(void);
 
 int main(void) {
-    cob_screen_display(scr_klant_scherm, 7, 1);
-    cob_screen_accept(scr_klant_scherm, 7);
+    cob_bt_open(&bt_klant_bestand, "klanten.dat", "r+", offsetof(typeof(fd_klant_record), fd_klant_id), sizeof(fd_klant_record.fd_klant_id), sizeof(fd_klant_record), 1, ws_file_status);
     while (!(ws_crt_status == 2005LL)) {
-        cob_screen_display(scr_prijs_scherm, 6, 1);
-        cob_screen_accept(scr_prijs_scherm, 6);
-        if (ws_crt_status == 0LL) {
-            verwerk_invoer();
+        cob_screen_display(scr_hoofd_scherm, 10, 1);
+        cob_screen_accept(scr_hoofd_scherm, 10);
+        if (ws_crt_status == 1002LL) {
+            zoek_klant();
         }
         else if (ws_crt_status == 1003LL) {
-            ws_totaal = ((ws_prijs * (ws_aantal * 100LL)) / 100LL);
-            cob_screen_display(scr_prijs_scherm, 6, 1);
+            nieuwe_klant();
         }
-        else if (ws_crt_status == 2005LL) {
-            printf("%s\n", "Geannuleerd door gebruiker");
+        else if (ws_crt_status == 1004LL) {
+            wijzig_klant();
         }
-        else {
-            printf("%s\n", "Onbekende toets");
+        else if (ws_crt_status == 1005LL) {
+            verwijder_klant();
         }
     }
+    cob_bt_close(&bt_klant_bestand);
     cob_screen_close();
     exit(0);
-        return 0;
+                    return 0;
 }
 
-void verwerk_invoer(void) {
-    printf("%s\n", "Einde verwerk invoer");
+void zoek_klant(void) {
+    fd_klant_record.fd_klant_id = ws_klant.ws_klant_id;
+    cob_bt_read_random(&bt_klant_bestand, (char *)&fd_klant_record);
+    if (memcmp(ws_file_status, "23", 2) == 0) {
+        snprintf(ws_melding, sizeof(ws_melding), "%s", "Klant niet gevonden!");
+    } else {
+        memcpy(&ws_klant, &fd_klant_record, sizeof(ws_klant) < sizeof(fd_klant_record) ? sizeof(ws_klant) : sizeof(fd_klant_record));
+        snprintf(ws_melding, sizeof(ws_melding), "%s", "Klant geladen.");
+    }
+}
+
+void nieuwe_klant(void) {
+    memcpy(&fd_klant_record, &ws_klant, sizeof(fd_klant_record) < sizeof(ws_klant) ? sizeof(fd_klant_record) : sizeof(ws_klant));
+    cob_bt_write(&bt_klant_bestand, (const char *)&fd_klant_record);
+    if (memcmp(ws_file_status, "22", 2) == 0) {
+        snprintf(ws_melding, sizeof(ws_melding), "%s", "Fout: Klant ID bestaat al!");
+    } else {
+        snprintf(ws_melding, sizeof(ws_melding), "%s", "Nieuwe klant opgeslagen.");
+    }
+}
+
+void wijzig_klant(void) {
+    memcpy(&fd_klant_record, &ws_klant, sizeof(fd_klant_record) < sizeof(ws_klant) ? sizeof(fd_klant_record) : sizeof(ws_klant));
+    cob_bt_rewrite(&bt_klant_bestand, (const char *)&fd_klant_record);
+    if (memcmp(ws_file_status, "23", 2) == 0) {
+        snprintf(ws_melding, sizeof(ws_melding), "%s", "Fout: Kan niet wijzigen (onbekend ID).");
+    } else {
+        snprintf(ws_melding, sizeof(ws_melding), "%s", "Klantgegevens bijgewerkt.");
+    }
+}
+
+void verwijder_klant(void) {
+    fd_klant_record.fd_klant_id = ws_klant.ws_klant_id;
+    cob_bt_delete(&bt_klant_bestand, (const char *)&fd_klant_record);
+    if (memcmp(ws_file_status, "23", 2) == 0) {
+        snprintf(ws_melding, sizeof(ws_melding), "%s", "Fout: Klant niet gevonden.");
+    } else {
+        snprintf(ws_melding, sizeof(ws_melding), "%s", "Klant verwijderd.");
+    }
 }
 
