@@ -101,6 +101,7 @@
 "OTHER"             { return OTHER; }
 "TRUE"              { return TRUE_KW; }
 "END-EVALUATE"      { return END_EVALUATE; }
+"REDEFINES"         { return REDEFINES; }
 
 "FILLER"            { return FILLER; }
 

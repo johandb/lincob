@@ -1,6 +1,8 @@
 #ifndef SYMTAB_H
 #define SYMTAB_H
 
+#include <stddef.h>
+
 typedef enum { 
     TYPE_NUM, 
     TYPE_STR 
@@ -20,6 +22,9 @@ typedef struct {
     int is_signed;          /* 1 als PIC begint met S (bijv. S9(4)V99), anders 0 */
     int occurs;             /* 0 = gewone variabele, > 0 = array grootte */
 	int is_linkage;         /* Nieuw: 1 als variabele uit LINKAGE SECTION komt */
+    char redefines_var[64]; /* Naam van de variabele die herdefinieerd wordt (of leeg) */
+    int redefines_offset;   /* Byte-offset binnen de hoofdvariabele */
+
 } Symbol;
 
 typedef struct {
@@ -78,5 +83,8 @@ Symbol* get_proc_using_symbol(int idx);
 void add_cond88(const char *cond_name, const char *parent_var, int is_num, int num_val, const char *str_val);
 Cond88Entry* find_cond88(const char *cond_name);
 
+void set_symbol_redefines(const char *name, const char *target_name);
+const char* get_redefine_root(const char *name);
+int get_redefine_group(const char *root_name, char *out_group_name, size_t max_len);
 
 #endif

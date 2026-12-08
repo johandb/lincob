@@ -7,6 +7,7 @@ static void gen_condition(Condition *cond, FILE *out);
 static void gen_nodes(ASTNode *node, FILE *out, int indent);
 static void gen_init_symbol(Symbol *s, VarRef ref_override, int has_index, FILE *out, int indent);
 static void gen_display_symbol(Symbol *s, VarRef ref_override, int has_index, FILE *out, int indent);
+static void gen_sync_redefines(const char *changed_var, FILE *out, int indent);
 
 static char program_c_name[64] = "cobol_program";
 
@@ -655,6 +656,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                         dest_ref, dest_ref, src_ref);
                     }
                 }
+                gen_sync_redefines(node->data.move_var.dest.name, out, indent);
                 break;
             }
 
@@ -664,6 +666,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 format_var_ref(node->data.move_num.target.name, node->data.move_num.target.idx_var, node->data.move_num.target.idx_num, ref);
                 long long scaled_val = (long long)node->data.move_num.num * pow10_int(s->scale);
                 fprintf(out, "%s = %lldLL;\n", ref, scaled_val);
+                gen_sync_redefines(node->data.move_num.target.name, out, indent);
                 break;
             }
 
@@ -673,6 +676,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 format_var_ref(node->data.move_dec.target.name, node->data.move_dec.target.idx_var, node->data.move_dec.target.idx_num, ref);
                 long long scaled_val = parse_scaled_decimal(node->data.move_dec.dec_str, s->scale);
                 fprintf(out, "%s = %lldLL;\n", ref, scaled_val);
+                gen_sync_redefines(node->data.move_dec.target.name, out, indent);
                 break;
             }
 
@@ -691,6 +695,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     fprintf(out, "snprintf(%s, sizeof(%s), \"%%s\", %s);\n",
                             ref, ref, node->data.move_str.str);
                 }
+                gen_sync_redefines(node->data.move_str.target.name, out, indent);
                 break;
             }
 
@@ -837,6 +842,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     gen_expr(node->data.compute_stmt.expr, out, work_scale);
                     fprintf(out, ";\n");
                 }
+                gen_sync_redefines(node->data.compute_stmt.target.name, out, indent);
                 break;
             }
 
@@ -1341,6 +1347,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 int has_idx = (node->data.init_stmt.target.idx_num > 0 ||
                                node->data.init_stmt.target.idx_var[0] != '\0');
                 gen_init_symbol(s, node->data.init_stmt.target, has_idx, out, indent);
+                gen_sync_redefines(node->data.init_stmt.target.name, out, indent);
                 break;
             }
 
@@ -1381,6 +1388,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 fprintf(out, "}\n");
                 print_indent(out, indent);
                 fprintf(out, "}\n");
+                gen_sync_redefines(node->data.accept_var.name, out, indent);
                 break;
             }
 
@@ -1423,12 +1431,13 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 if (s->type == TYPE_NUM) {
                     fprintf(out, "%s = atoll(_dt_buf) * %lldLL;\n", ref, pow10_int(s->scale));
                 } else if (s->is_linkage) {
-                    fprintf(out, "snprintf(%s, %d, \"%%s\", _dt_buf);\n", ref, s->length + 1);
+                    fprintf(out, "snprintf(%s, %d, \"%%.*s\", %d, _dt_buf);\n", ref, s->length + 1, s->length);
                 } else {
-                    fprintf(out, "snprintf(%s, sizeof(%s), \"%%s\", _dt_buf);\n", ref, ref);
+                    fprintf(out, "snprintf(%s, sizeof(%s), \"%%.*s\", %d, _dt_buf);\n", ref, ref, s->length);
                 }
                 print_indent(out, indent);
                 fprintf(out, "}\n");
+                gen_sync_redefines(node->data.accept_dt.target.name, out, indent);
                 break;
             }
 
@@ -1830,4 +1839,57 @@ ASTNode* new_perform_times_para(const char *para_name, int is_var, int count_num
     n->data.perform_times.count_num = count_num;
     n->data.perform_times.count_var = count_var;
     return n;
+}
+
+static void gen_sync_redefines(const char *changed_var, FILE *out, int indent) {
+    const char *root_name = get_redefine_root(changed_var);
+    if (!root_name) return;
+
+    Symbol *root = find_symbol(root_name);
+    char grp_name[64];
+    if (!root || !get_redefine_group(root_name, grp_name, sizeof(grp_name))) return;
+
+    Symbol *grp = find_symbol(grp_name);
+    if (!grp) return;
+
+    Symbol *fields[64];
+    int n_fields = get_record_fields(grp->cobol_name, fields, 64);
+
+    /* Geval 1: Hoofdvariabele is gewijzigd -> splits uit naar de subvelden van het REDEFINES-record */
+    if (strcasecmp(changed_var, root_name) == 0 && root->type == TYPE_STR) {
+        int offset = 0;
+        for (int i = 0; i < n_fields; i++) {
+            int flen = fields[i]->length;
+            print_indent(out, indent);
+            fprintf(out, "{\n");
+            print_indent(out, indent + 1);
+            fprintf(out, "char _redef_tmp[%d] = \"\";\n", flen + 1);
+            print_indent(out, indent + 1);
+            fprintf(out, "if ((int)strlen(%s) > %d) strncpy(_redef_tmp, %s + %d, %d);\n",
+                    root->c_name, offset, root->c_name, offset, flen);
+            print_indent(out, indent + 1);
+            if (fields[i]->type == TYPE_NUM) {
+                fprintf(out, "%s = atoll(_redef_tmp);\n", fields[i]->c_name);
+            } else {
+                fprintf(out, "strcpy(%s, _redef_tmp);\n", fields[i]->c_name);
+            }
+            print_indent(out, indent);
+            fprintf(out, "}\n");
+            offset += flen;
+        }
+    }
+    /* Geval 2: Een subveld van het REDEFINES-record is gewijzigd -> bouw hoofdvariabele opnieuw op */
+    else if (root->type == TYPE_STR) {
+        print_indent(out, indent);
+        fprintf(out, "snprintf(%s, sizeof(%s), \"", root->c_name, root->c_name);
+        for (int i = 0; i < n_fields; i++) {
+            if (fields[i]->type == TYPE_NUM) fprintf(out, "%%0%dlld", fields[i]->length);
+            else fprintf(out, "%%-%ds", fields[i]->length);
+        }
+        fprintf(out, "\"");
+        for (int i = 0; i < n_fields; i++) {
+            fprintf(out, ", %s", fields[i]->c_name);
+        }
+        fprintf(out, ");\n");
+    }
 }

@@ -285,3 +285,36 @@ Cond88Entry* find_cond88(const char *cond_name) {
     }
     return NULL;
 }
+
+void set_symbol_redefines(const char *name, const char *target_name) {
+    Symbol *s = find_symbol(name);
+    if (s && target_name) {
+        strncpy(s->redefines_var, target_name, 63);
+        s->redefines_var[63] = '\0';
+    }
+}
+
+/* Geeft de oorspronkelijke hoofdvariabele terug (volgt eventuele ketens) */
+const char* get_redefine_root(const char *name) {
+    Symbol *s = find_symbol(name);
+    if (!s) return NULL;
+    if (s->parent_record[0] != '\0') {
+        s = find_symbol(s->parent_record);
+    }
+    while (s && s->redefines_var[0] != '\0') {
+        s = find_symbol(s->redefines_var);
+    }
+    return s ? s->cobol_name : NULL;
+}
+
+/* Zoekt een eventueel groepsrecord dat 'root_name' herdefinieert */
+int get_redefine_group(const char *root_name, char *out_group_name, size_t max_len) {
+    for (int i = 0; i < sym_count; i++) {
+        if (symtab[i].is_group && strcasecmp(symtab[i].redefines_var, root_name) == 0) {
+            snprintf(out_group_name, max_len, "%s", symtab[i].cobol_name);
+            return 1;
+        }
+    }
+    return 0;
+}
+

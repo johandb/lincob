@@ -104,7 +104,7 @@ static char* next_filler_name(void) {
 %token PROCEDURE DISPLAY MOVE TO ADD SUBTRACT FROM MULTIPLY BY DIVIDE INTO GIVING
 %token WITH NO ADVANCING INITIALIZE FILLER
 %token INSPECT TALLYING REPLACING FOR ALL LEADING FIRST CHARACTERS
-%token IF ELSE END_IF PERFORM UNTIL END_PERFORM SET
+%token IF ELSE END_IF PERFORM UNTIL END_PERFORM SET REDEFINES
 %token STOP RUN DOT EQ GT LT GE LE NE
 %token <str> STRING_LITERAL IDENTIFIER PIC_PATTERN DEC_LITERAL
 %token <num> NUMBER
@@ -128,14 +128,13 @@ static char* next_filler_name(void) {
 %left MUL DIV
 
 %type <expr> expr
-%type <str> rel_op
 %type <node> top_statements plain_statements plain_statement paragraphs paragraph inner_statements stmt_core
 %type <cond> condition
 %type <simple_cond> simple_condition
 %type <init_val> opt_value
 %type <file_opts> file_clauses
 %type <num> opt_access_mode start_op
-%type <str> opt_record_kw field_name
+%type <str> rel_op opt_record_kw field_name opt_redefines
 %type <when_branch> when_clauses when_clause when_true_clauses when_true_clause
 %type <scr_colors> opt_colors
 %type <occurs_cnt> opt_occurs
@@ -540,21 +539,30 @@ opt_value:
     }
     ;
 
+opt_redefines:
+    /* leeg */                { $$ = NULL; }
+    | REDEFINES IDENTIFIER    { $$ = $2; }
+    ;
+
 var_decl:
-    NUMBER field_name DOT {
+    NUMBER field_name opt_redefines DOT {
         flush_current_01_record();
         add_symbol($2, TYPE_STR, 0, 0, 0, 0, 0, "");
+        if ($3) {
+            set_symbol_redefines($2, $3);
+            free($3);
+        }
         strncpy(current_01_record, $2, 63);
         current_01_record[63] = '\0';
         fprintf(out, "struct {\n");
         free($2);
     }
-    | NUMBER field_name PIC PIC_PATTERN opt_occurs opt_value DOT {
+    | NUMBER field_name opt_redefines PIC PIC_PATTERN opt_occurs opt_value DOT {
         if ($1 == 1) flush_current_01_record();
 
         int in_group = (current_01_record[0] != '\0');
-        int is_signed = (toupper((unsigned char)$4[0]) == 'S');
-        const char *pat = is_signed ? $4 + 1 : $4;
+        int is_signed = (toupper((unsigned char)$5[0]) == 'S');
+        const char *pat = is_signed ? $5 + 1 : $5;
         char pic_type = toupper((unsigned char)pat[0]);
         char c_name[64];
         to_c_name($2, c_name);
@@ -579,24 +587,24 @@ var_decl:
                 }
             }
 
-            add_symbol($2, TYPE_NUM, int_digits + scale, scale, is_edited, has_dot, is_signed, $4);
+            add_symbol($2, TYPE_NUM, int_digits + scale, scale, is_edited, has_dot, is_signed, $5);
             long long init_v = 0;
-            if ($6.has_val) {
-                if ($6.is_dec) {
-                    init_v = parse_scaled_decimal($6.str_val, scale);
-                    free($6.str_val);
+            if ($7.has_val) {
+                if ($7.is_dec) {
+                    init_v = parse_scaled_decimal($7.str_val, scale);
+                    free($7.str_val);
                 } else {
-                    init_v = (long long)$6.num_val * pow10_int(scale);
+                    init_v = (long long)$7.num_val * pow10_int(scale);
                 }
             }
 
-            if ($5 > 0) {
-                set_symbol_occurs($2, $5);
+            if ($6 > 0) {
+                set_symbol_occurs($2, $6);
                 if (in_group) {
                     append_struct_init("{0}");
-                    fprintf(out, "    long long %s[%d];\n", c_name, $5);
+                    fprintf(out, "    long long %s[%d];\n", c_name, $6);
                 } else {
-                    fprintf(out, "long long %s[%d] = {0};\n", c_name, $5);
+                    fprintf(out, "long long %s[%d] = {0};\n", c_name, $6);
                 }
             } else if (in_group) {
                 char vbuf[64];
@@ -608,55 +616,63 @@ var_decl:
             }
         } else {
             int len = (pat[1] == '(') ? atoi(pat + 2) : (int)strlen(pat);
-            add_symbol($2, TYPE_STR, len, 0, 0, 0, 0, $4);
-            if ($5 > 0) {
-                set_symbol_occurs($2, $5);
-                if ($6.has_val && $6.str_val) free($6.str_val);
+            add_symbol($2, TYPE_STR, len, 0, 0, 0, 0, $5);
+            if ($6 > 0) {
+                set_symbol_occurs($2, $6);
+                if ($7.has_val && $7.str_val) free($7.str_val);
                 if (in_group) {
                     append_struct_init("{{0}}");
-                    fprintf(out, "    char %s[%d][%d];\n", c_name, $5, len + 1);
+                    fprintf(out, "    char %s[%d][%d];\n", c_name, $6, len + 1);
                 } else {
-                    fprintf(out, "char %s[%d][%d] = {{0}};\n", c_name, $5, len + 1);
+                    fprintf(out, "char %s[%d][%d] = {{0}};\n", c_name, $6, len + 1);
                 }
             } else if (in_group) {
-                if ($6.has_val && $6.str_val) {
-                    append_struct_init($6.str_val);
-                    free($6.str_val);
+                if ($7.has_val && $7.str_val) {
+                    append_struct_init($7.str_val);
+                    free($7.str_val);
                 } else {
                     append_struct_init("\"\"");
                 }
                 fprintf(out, "    char %s[%d];\n", c_name, len + 1);
             } else {
-                if ($6.has_val && $6.str_val) {
-                    fprintf(out, "char %s[%d] = %s;\n", c_name, len + 1, $6.str_val);
-                    free($6.str_val);
+                if ($7.has_val && $7.str_val) {
+                    fprintf(out, "char %s[%d] = %s;\n", c_name, len + 1, $7.str_val);
+                    free($7.str_val);
                 } else {
                     fprintf(out, "char %s[%d] = \"\";\n", c_name, len + 1);
                 }
             }
         }
 
+        if ($3) {
+            set_symbol_redefines($2, $3);
+            free($3);
+        }
         if (in_group) {
             set_symbol_parent($2, current_01_record);
         }
         strncpy(last_declared_var, $2, 63);
         last_declared_var[63] = '\0';
         free($2);
-        free($4);
+        free($5);
     }
-    | NUMBER field_name PIC NUMBER opt_value DOT {
+    | NUMBER field_name opt_redefines PIC NUMBER opt_value DOT {
         if ($1 == 1) flush_current_01_record();
 
         int in_group = (current_01_record[0] != '\0');
         char pic_buf[32];
-        snprintf(pic_buf, sizeof(pic_buf), "%d", $4);
+        snprintf(pic_buf, sizeof(pic_buf), "%d", $5);
         int len = (int)strlen(pic_buf);
         char c_name[64];
         to_c_name($2, c_name);
         add_symbol($2, TYPE_NUM, len, 0, 0, 0, 0, pic_buf);
-        long long init_v = ($5.has_val && !$5.is_dec) ? (long long)$5.num_val : 0;
-        if ($5.has_val && $5.is_dec && $5.str_val) free($5.str_val);
+        long long init_v = ($6.has_val && !$6.is_dec) ? (long long)$6.num_val : 0;
+        if ($6.has_val && $6.is_dec && $6.str_val) free($6.str_val);
 
+        if ($3) {
+            set_symbol_redefines($2, $3);
+            free($3);
+        }
         if (in_group) {
             char vbuf[64];
             snprintf(vbuf, sizeof(vbuf), "%lldLL", init_v);
@@ -702,7 +718,6 @@ var_decl:
         add_cond88($2, last_declared_var, 1, 0, NULL);
         free($2);
     }
-
     ;
 
 var_ref:
