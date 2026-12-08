@@ -1,5 +1,6 @@
 #include "cobol_string.h"
 #include <string.h>
+#include <stdio.h>
 
 void cob_string_concat(char *dest, size_t dest_size, StringSourceItem *items, int count) {
     if (!dest || dest_size == 0) return;
@@ -48,4 +49,71 @@ void cob_unstring_split(const char *src, const char *delim, char **dests, size_t
         if (!found) break;
         p = found + dlen;
     }
+}
+
+void cob_inspect_tallying(const char *str, long long *counter, int mode, const char *pattern) {
+    if (!str || !counter) return;
+    size_t slen = strlen(str);
+
+    if (mode == 3) { /* CHARACTERS */
+        *counter += (long long)slen;
+        return;
+    }
+
+    if (!pattern || pattern[0] == '\0') return;
+    size_t plen = strlen(pattern);
+    if (plen > slen) return;
+
+    size_t i = 0;
+    while (i + plen <= slen) {
+        if (strncmp(str + i, pattern, plen) == 0) {
+            (*counter)++;
+            if (mode == 2) break; /* FIRST: stop na eerste match */
+            i += plen;
+        } else {
+            if (mode == 1) break; /* LEADING: stop zodra eerste niet-match optreedt */
+            i++;
+        }
+    }
+}
+
+void cob_inspect_replacing(char *str, size_t buf_size, int mode, const char *from_str, const char *to_str) {
+    if (!str || !from_str || !to_str || from_str[0] == '\0' || buf_size == 0) return;
+    size_t slen = strlen(str);
+    size_t flen = strlen(from_str);
+    size_t tlen = strlen(to_str);
+    if (flen > slen) return;
+
+    char temp[1024];
+    size_t out_idx = 0;
+    size_t i = 0;
+    int replaced_any = 0;
+
+    while (i < slen && out_idx < sizeof(temp) - 1) {
+        if ((!replaced_any || mode != 2) && i + flen <= slen && strncmp(str + i, from_str, flen) == 0) {
+            for (size_t k = 0; k < tlen && out_idx < sizeof(temp) - 1; k++) {
+                temp[out_idx++] = to_str[k];
+            }
+            i += flen;
+            replaced_any = 1;
+        } else {
+            if (mode == 1 && !replaced_any) {
+                /* LEADING: zodra het eerste teken niet matcht, kopieer de rest ongewijzigd */
+                while (i < slen && out_idx < sizeof(temp) - 1) {
+                    temp[out_idx++] = str[i++];
+                }
+                break;
+            }
+            if (mode == 1 && replaced_any) {
+                /* LEADING: reeks voorlopers is voorbij, kopieer de rest ongewijzigd */
+                while (i < slen && out_idx < sizeof(temp) - 1) {
+                    temp[out_idx++] = str[i++];
+                }
+                break;
+            }
+            temp[out_idx++] = str[i++];
+        }
+    }
+    temp[out_idx] = '\0';
+    snprintf(str, buf_size, "%s", temp);
 }

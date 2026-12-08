@@ -5,6 +5,8 @@
 
 static void gen_condition(Condition *cond, FILE *out);
 static void gen_nodes(ASTNode *node, FILE *out, int indent);
+static void gen_init_symbol(Symbol *s, VarRef ref_override, int has_index, FILE *out, int indent);
+
 static char program_c_name[64] = "cobol_program";
 
 static void print_indent(FILE *out, int indent) {
@@ -525,7 +527,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                                     fprintf(out, "printf(\"%%s%%lld.%%0%dlld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL), llabs(%s %% %lldLL));\n",
                                             s->scale, ref, ref, div, ref, div);
                                 } else {
-                                    fprintf(out, "printf(\"%%lld\", %s);\n", ref);
+                                    fprintf(out, "printf(\"%%0%dlld\", %s);\n", s->length, ref);
                                 }
                             }
                         } else {
@@ -567,10 +569,10 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     } else {
                         if (s->scale > 0) {
                             long long div = pow10_int(s->scale);
-                            fprintf(out, "printf(\"%%s%%lld.%%0%dlld\\n\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL), llabs(%s %% %lldLL));\n",
-                                    s->scale, ref, ref, div, ref, div);
+                            fprintf(out, "printf(\"%%s%%lld.%%0%dlld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL), llabs(%s %% %lldLL));\n",
+                                     s->scale, ref, ref, div, ref, div);
                         } else {
-                            fprintf(out, "printf(\"%%lld\\n\", %s);\n", ref);
+                            fprintf(out, "printf(\"%%0%dlld\", %s);\n", s->length, ref);
                         }
                     }
                 } else {
@@ -1090,6 +1092,68 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 break;
             }
 
+            case NODE_INSPECT_TALLY: {
+                char tref[128], cref[128], pref[128];
+                format_var_ref(node->data.inspect_tally.target.name,
+                               node->data.inspect_tally.target.idx_var,
+                               node->data.inspect_tally.target.idx_num, tref);
+                format_var_ref(node->data.inspect_tally.counter.name,
+                               node->data.inspect_tally.counter.idx_var,
+                               node->data.inspect_tally.counter.idx_num, cref);
+
+                const char *pat_expr = "NULL";
+                if (node->data.inspect_tally.mode != 3) {
+                    if (node->data.inspect_tally.pat_is_lit) {
+                        pat_expr = node->data.inspect_tally.pat_str;
+                    } else {
+                        format_var_ref(node->data.inspect_tally.pat_var.name,
+                                       node->data.inspect_tally.pat_var.idx_var,
+                                       node->data.inspect_tally.pat_var.idx_num, pref);
+                        pat_expr = pref;
+                    }
+                }
+                fprintf(out, "cob_inspect_tallying(%s, &%s, %d, %s);\n",
+                        tref, cref, node->data.inspect_tally.mode, pat_expr);
+                break;
+            }
+
+            case NODE_INSPECT_REPLACE: {
+                Symbol *tsym = find_symbol(node->data.inspect_replace.target.name);
+                char tref[128], fref[128], toref[128];
+                format_var_ref(node->data.inspect_replace.target.name,
+                               node->data.inspect_replace.target.idx_var,
+                               node->data.inspect_replace.target.idx_num, tref);
+
+                const char *from_expr;
+                if (node->data.inspect_replace.from_is_lit) {
+                    from_expr = node->data.inspect_replace.from_str;
+                } else {
+                    format_var_ref(node->data.inspect_replace.from_var.name,
+                                   node->data.inspect_replace.from_var.idx_var,
+                                   node->data.inspect_replace.from_var.idx_num, fref);
+                    from_expr = fref;
+                }
+
+                const char *to_expr;
+                if (node->data.inspect_replace.to_is_lit) {
+                    to_expr = node->data.inspect_replace.to_str;
+                } else {
+                    format_var_ref(node->data.inspect_replace.to_var.name,
+                                   node->data.inspect_replace.to_var.idx_var,
+                                   node->data.inspect_replace.to_var.idx_num, toref);
+                    to_expr = toref;
+                }
+
+                if (tsym && tsym->is_linkage) {
+                    fprintf(out, "cob_inspect_replacing(%s, %d, %d, %s, %s);\n",
+                            tref, tsym->length + 1, node->data.inspect_replace.mode, from_expr, to_expr);
+                } else {
+                    fprintf(out, "cob_inspect_replacing(%s, sizeof(%s), %d, %s, %s);\n",
+                            tref, tref, node->data.inspect_replace.mode, from_expr, to_expr);
+                }
+                break;
+            }
+
             case NODE_CALL: {
                 fprintf(out, "{\n");
                 print_indent(out, indent + 1);
@@ -1160,6 +1224,106 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     }
                 }
                 fprintf(out, ");\n");
+                print_indent(out, indent);
+                fprintf(out, "}\n");
+                break;
+            }
+
+            case NODE_INITIALIZE: {
+                Symbol *s = find_symbol(node->data.init_stmt.target.name);
+                if (!s) {
+                    fprintf(stderr, "Fout: Onbekende variabele '%s' in INITIALIZE\n", node->data.init_stmt.target.name);
+                    exit(1);
+                }
+                int has_idx = (node->data.init_stmt.target.idx_num > 0 ||
+                               node->data.init_stmt.target.idx_var[0] != '\0');
+                gen_init_symbol(s, node->data.init_stmt.target, has_idx, out, indent);
+                break;
+            }
+
+            case NODE_ACCEPT_VAR: {
+                Symbol *s = find_symbol(node->data.accept_var.name);
+                if (!s) {
+                    fprintf(stderr, "Fout: Onbekende variabele '%s' bij ACCEPT\n", node->data.accept_var.name);
+                    exit(1);
+                }
+                char ref[128];
+                format_var_ref(node->data.accept_var.name,
+                               node->data.accept_var.idx_var,
+                               node->data.accept_var.idx_num, ref);
+
+                fprintf(out, "{\n");
+                print_indent(out, indent + 1);
+                fprintf(out, "char _in_buf[256] = \"\";\n");
+                print_indent(out, indent + 1);
+                fprintf(out, "if (fgets(_in_buf, sizeof(_in_buf), stdin) != NULL) {\n");
+                print_indent(out, indent + 2);
+                fprintf(out, "_in_buf[strcspn(_in_buf, \"\\r\\n\")] = '\\0';\n");
+                print_indent(out, indent + 2);
+
+                if (s->type == TYPE_NUM) {
+                    if (s->scale > 0) {
+                        fprintf(out, "%s = (long long)(strtod(_in_buf, NULL) * %lld.0 + (_in_buf[0] == '-' ? -0.5 : 0.5));\n",
+                                ref, pow10_int(s->scale));
+                    } else {
+                        fprintf(out, "%s = atoll(_in_buf);\n", ref);
+                    }
+                } else if (s->is_linkage) {
+                    fprintf(out, "snprintf(%s, %d, \"%%.*s\", %d, _in_buf);\n", ref, s->length + 1, s->length);
+                } else {
+                    fprintf(out, "snprintf(%s, sizeof(%s), \"%%.*s\", %d, _in_buf);\n", ref, ref, s->length);
+                }
+
+                print_indent(out, indent + 1);
+                fprintf(out, "}\n");
+                print_indent(out, indent);
+                fprintf(out, "}\n");
+                break;
+            }
+
+            case NODE_ACCEPT_DATETIME: {
+                Symbol *s = find_symbol(node->data.accept_dt.target.name);
+                if (!s) {
+                    fprintf(stderr, "Fout: Onbekende variabele '%s' bij ACCEPT\n", node->data.accept_dt.target.name);
+                    exit(1);
+                }
+                char ref[128];
+                format_var_ref(node->data.accept_dt.target.name,
+                               node->data.accept_dt.target.idx_var,
+                               node->data.accept_dt.target.idx_num, ref);
+
+                fprintf(out, "{\n");
+                print_indent(out, indent + 1);
+                fprintf(out, "struct timeval _tv; gettimeofday(&_tv, NULL);\n");
+                print_indent(out, indent + 1);
+                fprintf(out, "struct tm *_tm = localtime(&_tv.tv_sec);\n");
+                print_indent(out, indent + 1);
+                fprintf(out, "char _dt_buf[32];\n");
+                print_indent(out, indent + 1);
+
+                switch (node->data.accept_dt.dt_type) {
+                    case 1: /* DATE (YYMMDD) */
+                        fprintf(out, "snprintf(_dt_buf, sizeof(_dt_buf), \"%%02d%%02d%%02d\", _tm->tm_year %% 100, _tm->tm_mon + 1, _tm->tm_mday);\n");
+                        break;
+                    case 2: /* DATE YYYYMMDD */
+                        fprintf(out, "snprintf(_dt_buf, sizeof(_dt_buf), \"%%04d%%02d%%02d\", _tm->tm_year + 1900, _tm->tm_mon + 1, _tm->tm_mday);\n");
+                        break;
+                    case 3: /* TIME (HHMMSScc) */
+                        fprintf(out, "snprintf(_dt_buf, sizeof(_dt_buf), \"%%02d%%02d%%02d%%02d\", _tm->tm_hour, _tm->tm_min, _tm->tm_sec, (int)(_tv.tv_usec / 10000));\n");
+                        break;
+                    case 4: /* DAY-OF-WEEK (1=ma .. 7=zo) */
+                        fprintf(out, "snprintf(_dt_buf, sizeof(_dt_buf), \"%%d\", _tm->tm_wday == 0 ? 7 : _tm->tm_wday);\n");
+                        break;
+                }
+
+                print_indent(out, indent + 1);
+                if (s->type == TYPE_NUM) {
+                    fprintf(out, "%s = atoll(_dt_buf) * %lldLL;\n", ref, pow10_int(s->scale));
+                } else if (s->is_linkage) {
+                    fprintf(out, "snprintf(%s, %d, \"%%s\", _dt_buf);\n", ref, s->length + 1);
+                } else {
+                    fprintf(out, "snprintf(%s, sizeof(%s), \"%%s\", _dt_buf);\n", ref, ref);
+                }
                 print_indent(out, indent);
                 fprintf(out, "}\n");
                 break;
@@ -1454,5 +1618,93 @@ ASTNode* new_display_list(DisplayItem *items, int no_advancing) {
     n->type = NODE_DISPLAY_LIST;
     n->data.display_list.items = items;
     n->data.display_list.no_advancing = no_advancing;
+    return n;
+}
+
+static void gen_init_symbol(Symbol *s, VarRef ref_override, int has_index, FILE *out, int indent) {
+    if (s->is_group) {
+        Symbol *fields[64];
+        int n_fields = get_record_fields(s->cobol_name, fields, 64);
+        for (int i = 0; i < n_fields; i++) {
+            if (i > 0) print_indent(out, indent);
+            VarRef empty = {0};
+            gen_init_symbol(fields[i], empty, 0, out, indent);
+        }
+        return;
+    }
+
+    /* Volledige array zonder specifieke index: reset alle elementen */
+    if (s->occurs > 0 && !has_index) {
+        if (s->type == TYPE_NUM) {
+            fprintf(out, "memset(%s, 0, sizeof(%s));\n", s->c_name, s->c_name);
+        } else {
+            fprintf(out, "memset(%s, 0, sizeof(%s));\n", s->c_name, s->c_name);
+        }
+        return;
+    }
+
+    char ref[128];
+    if (has_index) {
+        format_var_ref(ref_override.name, ref_override.idx_var, ref_override.idx_num, ref);
+    } else {
+        format_var_ref(s->cobol_name, NULL, 0, ref);
+    }
+
+    if (s->type == TYPE_NUM) {
+        fprintf(out, "%s = 0LL;\n", ref);
+    } else {
+        if (s->is_linkage) {
+            fprintf(out, "%s[0] = '\\0';\n", ref);
+        } else {
+            fprintf(out, "memset(%s, 0, sizeof(%s));\n", ref, ref);
+        }
+    }
+}
+
+ASTNode* new_initialize(VarRef target) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_INITIALIZE;
+    n->data.init_stmt.target = target;
+    return n;
+}
+
+ASTNode* new_inspect_tally(VarRef target, VarRef counter, int mode, int pat_is_lit, char *pat_str, VarRef pat_var) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_INSPECT_TALLY;
+    n->data.inspect_tally.target = target;
+    n->data.inspect_tally.counter = counter;
+    n->data.inspect_tally.mode = mode;
+    n->data.inspect_tally.pat_is_lit = pat_is_lit;
+    n->data.inspect_tally.pat_str = pat_str;
+    n->data.inspect_tally.pat_var = pat_var;
+    return n;
+}
+
+ASTNode* new_inspect_replace(VarRef target, int mode, int from_is_lit, char *from_str, VarRef from_var, int to_is_lit, char *to_str, VarRef to_var) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_INSPECT_REPLACE;
+    n->data.inspect_replace.target = target;
+    n->data.inspect_replace.mode = mode;
+    n->data.inspect_replace.from_is_lit = from_is_lit;
+    n->data.inspect_replace.from_str = from_str;
+    n->data.inspect_replace.from_var = from_var;
+    n->data.inspect_replace.to_is_lit = to_is_lit;
+    n->data.inspect_replace.to_str = to_str;
+    n->data.inspect_replace.to_var = to_var;
+    return n;
+}
+
+ASTNode* new_accept_datetime(VarRef target, int dt_type) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_ACCEPT_DATETIME;
+    n->data.accept_dt.target = target;
+    n->data.accept_dt.dt_type = dt_type;
+    return n;
+}
+
+ASTNode* new_accept_var(VarRef target) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_ACCEPT_VAR;
+    n->data.accept_var = target;
     return n;
 }

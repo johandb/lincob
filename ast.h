@@ -39,6 +39,7 @@ typedef enum {
     NODE_DISPLAY_SCREEN,
     NODE_DISPLAY_LIST,
     NODE_ACCEPT_SCREEN,
+    NODE_ACCEPT_VAR,
     NODE_MOVE_NUM,
     NODE_MOVE_STR,
     NODE_MOVE_DEC,
@@ -49,6 +50,7 @@ typedef enum {
     NODE_DIV_NUM,
     NODE_COMPUTE,
     NODE_IF,
+    NODE_INITIALIZE,
     NODE_EVALUATE,
     NODE_PERFORM_UNTIL,
     NODE_PERFORM_VARYING,
@@ -67,8 +69,11 @@ typedef enum {
     NODE_START_INDEXED,
     NODE_STRING,
     NODE_UNSTRING,
+    NODE_INSPECT_TALLY,
+    NODE_INSPECT_REPLACE,    
 	NODE_CALL,
     NODE_EXIT_PROGRAM,
+    NODE_ACCEPT_DATETIME,
 } NodeType;
 
 /* 4. Voorwaarden voor IF, PERFORM UNTIL en EVALUATE */
@@ -152,6 +157,7 @@ typedef struct ASTNode {
     union {
         char *str_val;
         VarRef display_var;
+        VarRef accept_var;
         struct { char screen_name[64]; } screen_stmt;
         struct { VarRef target; int num; } move_num;
         struct { VarRef target; char *str; } move_str;
@@ -219,6 +225,9 @@ typedef struct ASTNode {
             char *delim_str;
             UnstringTarget *targets;
         } unstring_stmt;
+        struct {
+            VarRef target;
+        } init_stmt;
 		struct {
             char prog_name[64];
             CallArg *args;
@@ -227,6 +236,29 @@ typedef struct ASTNode {
             DisplayItem *items;
             int no_advancing;
         } display_list;
+        struct {
+            VarRef target;
+            VarRef counter;
+            int mode;           /* 0 = ALL, 1 = LEADING, 2 = FIRST, 3 = CHARACTERS */
+            int pat_is_lit;
+            char *pat_str;
+            VarRef pat_var;
+        } inspect_tally;
+        struct {
+            VarRef target;
+            int mode;           /* 0 = ALL, 1 = LEADING, 2 = FIRST */
+            int from_is_lit;
+            char *from_str;
+            VarRef from_var;
+            int to_is_lit;
+            char *to_str;
+            VarRef to_var;
+        } inspect_replace;
+        struct {
+            VarRef target;
+            int dt_type;    /* 1 = DATE (YYMMDD), 2 = DATE YYYYMMDD, 3 = TIME (HHMMSScc), 4 = DAY-OF-WEEK */
+        } accept_dt;
+
     } data;
 } ASTNode;
 
@@ -252,6 +284,7 @@ ASTNode* new_display_str(char *str);
 ASTNode* new_display_var(VarRef ref);
 ASTNode* new_display_screen(const char *screen_name);
 ASTNode* new_accept_screen(const char *screen_name);
+ASTNode* new_accept_var(VarRef target);
 ASTNode* new_move_num(VarRef target, int num);
 ASTNode* new_move_str(VarRef target, char *str);
 ASTNode* new_move_dec(VarRef target, char *dec_str);
@@ -291,6 +324,11 @@ UnstringTarget* new_unstring_target(VarRef ref);
 UnstringTarget* append_unstring_target(UnstringTarget *list, UnstringTarget *t);
 ASTNode* new_unstring_stmt(VarRef src, int delim_is_space, char *delim_str, UnstringTarget *targets);
 
+ASTNode* new_inspect_tally(VarRef target, VarRef counter, int mode, int pat_is_lit, char *pat_str, VarRef pat_var);
+ASTNode* new_inspect_replace(VarRef target, int mode, int from_is_lit, char *from_str, VarRef from_var, int to_is_lit, char *to_str, VarRef to_var);
+
+ASTNode* new_initialize(VarRef target);
+
 void set_program_name(const char *name);
 CallArg* new_call_arg_var(VarRef ref, int by_content);
 CallArg* new_call_arg_lit(int is_num, int num, char *str);
@@ -302,5 +340,7 @@ DisplayItem* new_display_item_str(char *str);
 DisplayItem* new_display_item_var(VarRef ref);
 DisplayItem* append_display_item(DisplayItem *list, DisplayItem *item);
 ASTNode* new_display_list(DisplayItem *items, int no_advancing);
+
+ASTNode* new_accept_datetime(VarRef target, int dt_type);
 
 #endif

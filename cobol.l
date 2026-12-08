@@ -74,6 +74,7 @@
 "NO"                { return NO; }
 "ADVANCING"         { return ADVANCING; }
 "MOVE"              { return MOVE; }
+"INITIALIZE"        { return INITIALIZE; }
 "TO"                { return TO; }
 "ADD"               { return ADD; }
 "SUBTRACT"          { return SUBTRACT; }
@@ -104,6 +105,20 @@
 "OCCURS"            { return OCCURS; }
 "TIMES"             { return TIMES; }
 "VARYING"           { return VARYING; }
+
+"DATE"              { return DATE_KW; }
+"YYYYMMDD"          { return YYYYMMDD_KW; }
+"TIME"              { return TIME_KW; }
+"DAY-OF-WEEK"       { return DAY_OF_WEEK_KW; }
+
+"INSPECT"           { return INSPECT; }
+"TALLYING"          { return TALLYING; }
+"REPLACING"         { return REPLACING; }
+"FOR"               { return FOR; }
+"ALL"               { return ALL; }
+"LEADING"           { return LEADING; }
+"FIRST"             { return FIRST; }
+"CHARACTERS"        { return CHARACTERS; }
 
 "LINKAGE"           { return LINKAGE; }
 "CALL"              { return CALL; }

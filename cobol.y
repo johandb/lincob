@@ -92,13 +92,14 @@ static void append_struct_init(const char *val_str) {
 %token FILE_KW FD OPEN OUTPUT EXTEND INPUT READ WRITE CLOSE AT END_KW NOT END_READ
 %token IDENTIFICATION DIVISION PROGRAM_ID DATA WORKING_STORAGE SECTION PIC VALUE
 %token PROCEDURE DISPLAY MOVE TO ADD SUBTRACT FROM MULTIPLY BY DIVIDE INTO GIVING
-%token WITH NO ADVANCING
+%token WITH NO ADVANCING INITIALIZE
+%token INSPECT TALLYING REPLACING FOR ALL LEADING FIRST CHARACTERS
 %token IF ELSE END_IF PERFORM UNTIL END_PERFORM
 %token STOP RUN DOT EQ GT LT GE LE NE
 %token <str> STRING_LITERAL IDENTIFIER PIC_PATTERN DEC_LITERAL
 %token <num> NUMBER
 %token COMPUTE PLUS MINUS MUL DIV LPAREN RPAREN
-%token AND OR
+%token AND OR 
 %token INDEXED ACCESS MODE RANDOM DYNAMIC RECORD KEY STATUS I_O
 %token INVALID NEXT REWRITE DELETE START
 %token END_WRITE END_REWRITE END_DELETE END_START
@@ -109,6 +110,7 @@ static void append_struct_init(const char *val_str) {
 %token OCCURS TIMES VARYING
 %token STRING_KW UNSTRING_KW DELIMITED SIZE_KW END_STRING END_UNSTRING
 %token LINKAGE CALL REFERENCE CONTENT EXIT_KW PROGRAM_KW GOBACK
+%token DATE_KW YYYYMMDD_KW TIME_KW DAY_OF_WEEK_KW
 
 %left OR
 %left AND
@@ -133,8 +135,7 @@ static void append_struct_init(const char *val_str) {
 %type <unstr_target> unstring_targets
 %type <call_arg> call_args call_arg
 %type <disp_item> display_items display_item
-%type <num> opt_by_mode opt_no_advancing
-
+%type <num> opt_by_mode opt_no_advancing inspect_mode accept_dt_source
 
 %%
 
@@ -147,7 +148,7 @@ id_division:
     PROGRAM_ID DOT IDENTIFIER DOT {
         set_program_name($6);
         fprintf(out, "/* Gegenereerd uit COBOL programma: %s */\n", $6);
-        fprintf(out, "#include <stdio.h>\n#include <string.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include \"cobol_btree.h\"\n#include \"cobol_screen.h\"\n#include \"cobol_string.h\"\n\n");
+        fprintf(out, "#include <stdio.h>\n#include <string.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include <time.h>\n#include <sys/time.h>\n#include \"cobol_btree.h\"\n#include \"cobol_screen.h\"\n#include \"cobol_string.h\"\n\n");
         add_symbol("WS-CRT-STATUS", TYPE_NUM, 4, 0, 0, 0, 0, "9(4)");
         free($6);
     }
@@ -787,13 +788,55 @@ stmt_core:
             $$ = new_display_list($2, $3);
         }
     }
-    | ACCEPT IDENTIFIER {
-        if (find_screen($2) == NULL) {
-            fprintf(stderr, "Fout op regel %d: Onbekend scherm '%s' bij ACCEPT\n", yylineno, $2);
+    | INITIALIZE var_ref {
+        if (!find_symbol($2.name)) {
+            fprintf(stderr, "Fout op regel %d: Onbekende variabele '%s' in INITIALIZE\n", yylineno, $2.name);
             exit(1);
         }
-        $$ = new_accept_screen($2);
-        free($2);
+        $$ = new_initialize($2);
+    }
+    | ACCEPT var_ref FROM accept_dt_source {
+        if (!find_symbol($2.name)) {
+            fprintf(stderr, "Fout op regel %d: Onbekende variabele '%s' bij ACCEPT\n", yylineno, $2.name);
+            exit(1);
+        }
+        $$ = new_accept_datetime($2, $4);
+    }
+    | ACCEPT var_ref {
+        if ($2.idx_num == 0 && $2.idx_var[0] == '\0' && find_screen($2.name) != NULL) {
+            $$ = new_accept_screen($2.name);
+        } else if (find_symbol($2.name) != NULL) {
+            $$ = new_accept_var($2);
+        } else {
+            fprintf(stderr, "Fout op regel %d: Onbekend scherm of variabele '%s' bij ACCEPT\n", yylineno, $2.name);
+            exit(1);
+        }
+    }
+    | INSPECT var_ref TALLYING var_ref FOR CHARACTERS {
+        VarRef empty = {0};
+        $$ = new_inspect_tally($2, $4, 3, 1, NULL, empty);
+    }
+    | INSPECT var_ref TALLYING var_ref FOR inspect_mode STRING_LITERAL {
+        VarRef empty = {0};
+        $$ = new_inspect_tally($2, $4, $6, 1, $7, empty);
+    }
+    | INSPECT var_ref TALLYING var_ref FOR inspect_mode var_ref {
+        $$ = new_inspect_tally($2, $4, $6, 0, NULL, $7);
+    }
+    | INSPECT var_ref REPLACING inspect_mode STRING_LITERAL BY STRING_LITERAL {
+        VarRef empty = {0};
+        $$ = new_inspect_replace($2, $4, 1, $5, empty, 1, $7, empty);
+    }
+    | INSPECT var_ref REPLACING inspect_mode var_ref BY STRING_LITERAL {
+        VarRef empty = {0};
+        $$ = new_inspect_replace($2, $4, 0, NULL, $5, 1, $7, empty);
+    }
+    | INSPECT var_ref REPLACING inspect_mode STRING_LITERAL BY var_ref {
+        VarRef empty = {0};
+        $$ = new_inspect_replace($2, $4, 1, $5, empty, 0, NULL, $7);
+    }
+    | INSPECT var_ref REPLACING inspect_mode var_ref BY var_ref {
+        $$ = new_inspect_replace($2, $4, 0, NULL, $5, 0, NULL, $7);
     }
     | MOVE NUMBER TO var_ref {
         Symbol *s = find_symbol($4.name);
@@ -1052,6 +1095,19 @@ display_item:
     | var_ref {
         $$ = new_display_item_var($1);
     }
+    ;
+
+inspect_mode:
+    ALL         { $$ = 0; }
+    | LEADING   { $$ = 1; }
+    | FIRST     { $$ = 2; }
+    ;
+
+accept_dt_source:
+    DATE_KW                 { $$ = 1; }
+    | DATE_KW YYYYMMDD_KW   { $$ = 2; }
+    | TIME_KW               { $$ = 3; }
+    | DAY_OF_WEEK_KW        { $$ = 4; }
     ;
 
 opt_no_advancing:
