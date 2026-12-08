@@ -1,14 +1,16 @@
 CC = gcc
 CFLAGS = -Wall -Wextra -g
-LDFLAGS = -lncurses
-RUNTIME = cobol_screen.c
 LEX = flex
 YACC = bison
 
-TARGET = cobolc-bin
-OBJS = cobol.tab.o lex.yy.o preproc.o ast.o symtab.o cobol_btree.o
+TARGET = lincob-bin
+WRAPPER = lincob
+PREFIX = /usr/local/bin
+
+OBJS = cobol.tab.o lex.yy.o ast.o symtab.o preproc.o
 
 all: $(TARGET)
+	@chmod +x $(WRAPPER) 2>/dev/null || true
 
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) -o $(TARGET) $(OBJS)
@@ -22,10 +24,12 @@ lex.yy.c: cobol.l cobol.tab.h
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-clean:
-	rm -f $(TARGET) $(OBJS) cobol_screen.o cobol.tab.c cobol.tab.h lex.yy.c output.c testhello \
-	testdec testklant testsign testread uitvoer.txt testall testindex testindexall testsubprog \
-	testform testoccurs teststring testoverzicht testcopy testinspect testdate testaccept \
-	testfilestatus testmainprog testfiller testlevel88 testif testredefines testsearch testmaster
+install: all
+	install -d $(PREFIX)
+	install -m 755 $(TARGET) $(PREFIX)/$(TARGET)
+	install -m 755 $(WRAPPER) $(PREFIX)/$(WRAPPER)
 
-.PHONY: all test clean
+clean:
+	rm -f $(TARGET) $(OBJS) cobol.tab.c cobol.tab.h lex.yy.c output.c *.gen.c
+
+.PHONY: all install clean

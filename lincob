@@ -3,11 +3,11 @@ set -e
 
 # Bepaal de map waarin dit script en de runtime-bestanden staan
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-COMPILER="$SCRIPT_DIR/cobolc-bin"
+COMPILER="$SCRIPT_DIR/lincob-bin"
 RUNTIME_FILES=("$SCRIPT_DIR/cobol_screen.c" "$SCRIPT_DIR/cobol_btree.c" "$SCRIPT_DIR/cobol_string.c")
 
 if [ $# -lt 1 ]; then
-    echo "Gebruik: ./cobolc <hoofdbestand.cob> [subprog1.cob ...] [-I <cpy_map>] [-o <uitvoerbestand>] [--keep-c]"
+    echo "Gebruik: ./lincob <hoofdbestand.cob> [subprog1.cob ...] [-I <cpy_map>] [-o <uitvoerbestand>] [--keep-c]"
     exit 1
 fi
 
