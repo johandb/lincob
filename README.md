@@ -1,4 +1,4 @@
-# lincob — COBOL-85 to C Compiler for Linux
+lincob# lincob — COBOL-85 to C Compiler for Linux
 
 **lincob** is a lightweight, fast COBOL-85 compiler for Linux that translates COBOL source code into standard C code and compiles it directly into a native executable using GCC.
 
@@ -55,9 +55,9 @@ Clone or open the project directory and build `lincob` using `make`:
 ```bash
 make
 ```
-This builds the compiler binary (`cobolc-bin`). Ensure the wrapper script is executable:
+This builds the compiler binary (`lincob-bin`). Ensure the wrapper script is executable:
 ```bash
-chmod +x cobolc
+chmod +x lincob
 ```
 
 ---
@@ -66,13 +66,13 @@ chmod +x cobolc
 
 Compile a COBOL program into a Linux executable:
 ```bash
-./cobolc program.cob
+./lincob program.cob
 ./program
 ```
 
 ### Command-Line Options
 ```bash
-./cobolc <mainfile.cob> [subprog1.cob ...] [-I <cpy_dir>] [-o <output_binary>] [--keep-c]
+./lincob <mainfile.cob> [subprog1.cob ...] [-I <cpy_dir>] [-o <output_binary>] [--keep-c]
 ```
 
 | Option | Description |
@@ -83,7 +83,7 @@ Compile a COBOL program into a Linux executable:
 
 ### Example with Subprogram and Copybooks
 ```bash
-./cobolc mainprog.cob subprog.cob -I ./my-copybooks -o my-app
+./lincob mainprog.cob subprog.cob -I ./my-copybooks -o my-app
 ./my-app
 ```
 
@@ -122,4 +122,4 @@ Compile a COBOL program into a Linux executable:
 | `cobol_btree.h` / `.c` | B-Tree runtime engine for `INDEXED` files. |
 | `cobol_screen.h` / `.c` | `ncurses` runtime for the `SCREEN SECTION`. |
 | `cobol_string.h` / `.c` | Runtime helpers for `STRING`, `UNSTRING`, and `INSPECT`. |
-| `cobolc` | Bash build script that compiles COBOL files and links C runtimes into a single binary. |
+| `lincob` | Bash build script that compiles COBOL files and links C runtimes into a single binary. |
