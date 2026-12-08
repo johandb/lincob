@@ -1,104 +1,112 @@
-# LinCob — COBOL-to-C Compiler (`lincob-bin`)
+# LinCob — A COBOL-to-C Compiler
 
-**LinCob** is a lightweight COBOL compiler written in C using **Flex** and **Bison**. It translates COBOL source programs into clean, standalone C code (`output.c`) with fixed-point decimal arithmetic, sequential and indexed (B-Tree) file I/O, terminal screen handling, and subprogram linkage.
+**LinCob** is a lightweight, fast COBOL-to-C transpiler written in C using **Flex** and **Bison**. It translates COBOL source code (including `COPY` directives and multi-module subprograms) into clean, standalone C code and compiles it directly into native executables via GCC.
+
+## Key Features
+
+### Data Division & Storage
+- **Fixed-Point Scaled Arithmetic (`long long`)**: Exact decimal math without floating-point rounding errors for `PIC 9` and `PIC S9` fields with implied decimal points (`V`) or edited decimal formats (`Z`, `.`).
+- **Separate Sign Clauses**: Full support for both `SIGN IS LEADING SEPARATE` and `SIGN IS TRAILING SEPARATE` (including optional `IS` and `CHARACTER` keywords) in `FILE SECTION` and `WORKING-STORAGE SECTION`.
+- **Group Records & `REDEFINES`**: Automatic synchronization between redefined group structures and underlying elementary fields.
+- **Tables & Searching**: Single-dimensional arrays (`OCCURS n TIMES`) with `INDEXED BY`, `SET ... UP/DOWN BY`, and sequential `SEARCH ... WHEN ... END-SEARCH`.
+- **Condition Names (`88`-levels)**: Conditional evaluation (`IF VALID-STATUS`, `IF NOT VALID-STATUS`) and `SET ... TO TRUE`.
+- **Copybooks (`COPY`)**: Built-in preprocessor supporting `COPY` statements with configurable search paths (`-I` / `COBOL_CPY_PATH`).
+
+### Arithmetic & Control Flow
+- **Full Arithmetic Suite**: `ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`, and `COMPUTE` supporting integers, decimal literals, variables, `OCCURS` table elements, and `GIVING` clauses across mixed decimal scales.
+- **Structured Control Flow**: `IF / ELSE / END-IF`, `EVALUATE / WHEN / WHEN OTHER`, `EVALUATE TRUE`, and `PERFORM` (`UNTIL`, `VARYING`, `N TIMES`, and paragraph calls).
+
+### File I/O & B-Tree Indexed Storage
+- **`LINE SEQUENTIAL` Files**: Fixed-width record reading and writing (`OPEN INPUT/OUTPUT/EXTEND`, `READ ... AT END`, `WRITE`, `CLOSE`) with `FILE STATUS` tracking.
+- **`INDEXED` Files**: Built-in B-Tree engine (`cobol_btree.c`) supporting `SEQUENTIAL`, `RANDOM`, and `DYNAMIC` access modes (`WRITE`, `REWRITE`, `DELETE`, `READ`, `READ NEXT`, `START` with `=`, `>`, `>=`, and `INVALID KEY`).
+
+### Terminal UI, Strings & Subprograms
+- **`SCREEN SECTION`**: Full terminal forms powered by `ncurses` (`cobol_screen.c`) supporting `BLANK SCREEN`, `BOX`, labels, colored fields (`FOREGROUND-COLOR` / `BACKGROUND-COLOR`), `USING` (input), and `FROM` (output).
+- **Aligned Console Output**: `DISPLAY` automatically pads alphanumeric fields to their `PIC` width and right-aligns signed decimal numbers into clean columns.
+- **String Manipulation**: `STRING ... DELIMITED BY`, `UNSTRING ... DELIMITED BY`, and `INSPECT ... TALLYING / REPLACING` (`ALL`, `LEADING`, `FIRST`, `CHARACTERS`).
+- **Modular Subprograms**: `LINKAGE SECTION`, `PROCEDURE DIVISION USING`, `CALL ... USING BY REFERENCE / BY CONTENT`, `EXIT PROGRAM`, and `GOBACK`.
 
 ---
 
-## Recent Updates
+## Prerequisites
 
-* **Full Decimal & Variable Support in Arithmetic Verbs (`ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`):**
-  * Extended `ADD`, `SUBTRACT`, `MULTIPLY`, and `DIVIDE` beyond integer literals to support **decimal literals** (e.g., `12.50`, `1.025`), **variables**, and **indexed `OCCURS` table elements**.
-  * Added full **`GIVING`** support across all four arithmetic statements (`ADD ... TO ... GIVING`, `SUBTRACT ... FROM ... GIVING`, `MULTIPLY ... BY ... GIVING`, `DIVIDE ... INTO ... GIVING`, and `DIVIDE ... BY ... GIVING`).
-  * Automatic fixed-point scale alignment across operands with different decimal precisions (e.g., `V99` and `V999`).
-* **Separate Sign Clauses (`SIGN IS LEADING SEPARATE` & `SIGN IS TRAILING SEPARATE`):**
-  * Added full lexer, parser, and file I/O support for both `SIGN IS LEADING SEPARATE` and `SIGN IS TRAILING SEPARATE` (including optional `IS` and `CHARACTER` keywords) in both the `FILE SECTION` and `WORKING-STORAGE SECTION`.
-  * Conflict-free Bison grammar (`var_clauses`) supporting arbitrary ordering of `SIGN`, `OCCURS`, `INDEXED BY`, and `VALUE` clauses.
-* **Fixed-Width Column Alignment in `DISPLAY`:**
-  * Updated `DISPLAY` code generation so alphanumeric fields (`PIC X(n)`) pad to their full declared `PIC` width and signed/unsigned decimal numbers align neatly in fixed-width columns.
+Ensure you have the following tools and libraries installed on your Linux system:
 
----
+- `gcc`
+- `bison`
+- `flex`
+- `make`
+- `libncurses-dev` (for `SCREEN SECTION` terminal UI)
 
-## Supported COBOL Features
-
-### 1. Divisions & Program Structure
-* `IDENTIFICATION DIVISION` (`PROGRAM-ID`)
-* `ENVIRONMENT DIVISION` (`INPUT-OUTPUT SECTION`, `FILE-CONTROL`, `SELECT ... ASSIGN TO`)
-* `DATA DIVISION` (`FILE SECTION`, `WORKING-STORAGE SECTION`, `LINKAGE SECTION`, `SCREEN SECTION`)
-* `PROCEDURE DIVISION` (with optional `USING` parameters, paragraphs, and inline statements)
-
-### 2. Data Types & Memory Layout
-* **Picture Clauses:** Alphanumeric (`PIC X(n)`), integer (`PIC 9(n)`), signed/unsigned fixed-point decimals (`PIC S9(n)V99`), and zero-suppressed edited numerics (`PIC Z(n)9.99`).
-* **Explicit Signs:** `SIGN IS LEADING SEPARATE` and `SIGN IS TRAILING SEPARATE`.
-* **Tables & Indexing:** `OCCURS n TIMES`, `INDEXED BY`, `SET idx TO n`, `SET idx UP/DOWN BY n`, and `SEARCH ... AT END ... WHEN ... END-SEARCH`.
-* **Memory Overlays:** `REDEFINES` with automatic runtime synchronization between group records and underlying fields.
-* **Condition Names:** Level `88` declarations with `IF cond-name`, `IF NOT cond-name`, and `SET cond-name TO TRUE`.
-* **Initialization:** `VALUE` clauses (`SPACES`, `ZEROS`, numeric, decimal, and string literals) and `INITIALIZE` (automatically skipping `FILLER` items).
-
-### 3. Arithmetic & Fixed-Point Precision
-All numeric values are stored internally as scaled 64-bit integers (`long long`) to guarantee exact financial and decimal calculations without floating-point rounding drift:
-* `ADD <operand> TO <target> [GIVING <dest>]`
-* `SUBTRACT <operand> FROM <target> [GIVING <dest>]`
-* `MULTIPLY <target> BY <operand> [GIVING <dest>]`
-* `DIVIDE <operand> INTO <target> [GIVING <dest>]`
-* `DIVIDE <target> BY <operand> GIVING <dest>`
-* `COMPUTE <target> = <expression>` (supports `+`, `-`, `*`, `/`, and nested parentheses)
-
-### 4. File I/O
-* **Line Sequential Files (`ORGANIZATION IS LINE SEQUENTIAL`):**
-  * `OPEN INPUT`, `OPEN OUTPUT`, `OPEN EXTEND`, `CLOSE`
-  * `READ <file> AT END ... NOT AT END ... END-READ`
-  * `WRITE <record>`
-  * Optional `FILE STATUS` tracking (`"00"`, `"10"`, `"30"`, `"35"`, `"41"`, `"42"`)
-* **Indexed Files (`ORGANIZATION IS INDEXED` via B-Tree runtime):**
-  * `ACCESS MODE IS SEQUENTIAL`, `RANDOM`, or `DYNAMIC` with `RECORD KEY`
-  * `OPEN I-O`, `WRITE`, `REWRITE`, `DELETE`, `READ` (random key lookup), `READ NEXT`, and `START` (`=`, `>`, `>=`) with `INVALID KEY` handling
-
-### 5. Control Flow, Strings, Screen I/O & Subprograms
-* **Conditionals & Loops:**
-  * `IF ... ELSE ... END-IF` with `AND`, `OR`, parentheses, and relational operators (`=`, `>`, `<`, `>=`, `<=`, `<>`, `!=`)
-  * `EVALUATE <var>` and `EVALUATE TRUE` with `WHEN` and `WHEN OTHER`
-  * `PERFORM <paragraph>`, `PERFORM UNTIL`, `PERFORM VARYING`, and `PERFORM <n> TIMES`
-* **String Manipulation:**
-  * `STRING ... DELIMITED BY [SIZE | SPACE | literal] INTO <dest>`
-  * `UNSTRING <src> DELIMITED BY [SPACES | literal] INTO <targets...>`
-  * `INSPECT ... TALLYING` (`ALL`, `LEADING`, `FIRST`, `CHARACTERS`) and `INSPECT ... REPLACING`
-* **Console & Screen Section:**
-  * `DISPLAY` (with `WITH NO ADVANCING` and fixed-width column formatting)
-  * `ACCEPT` (standard input, `SCREEN` forms, and system `DATE`, `DATE YYYYMMDD`, `TIME`, `DAY-OF-WEEK`)
-  * `SCREEN SECTION` with `BLANK SCREEN`, `BOX`, labels, `USING` inputs, `FROM` outputs, and foreground/background colors
-* **Subprograms:**
-  * `CALL "<program>" [USING [BY REFERENCE | BY CONTENT] <args...>]`, `EXIT PROGRAM`, and `GOBACK`
+On Debian/Ubuntu:
+```bash
+sudo apt update && sudo apt install build-essential bison flex libncurses-dev
+```
 
 ---
 
 ## Building the Compiler
 
-Ensure `bison`, `flex`, and `gcc` are installed, then compile `lincob-bin`:
+Clone the repository and run `make` to build `lincob-bin` and make the `lincob` driver script executable:
 
 ```bash
-bison -d cobol.y
-flex cobol.l
-gcc -Wall -Wextra -g -c cobol.tab.c -o cobol.tab.o
-gcc -Wall -Wextra -g -c lex.yy.c -o lex.yy.o
-gcc -Wall -Wextra -g -c ast.c -o ast.o
-gcc -Wall -Wextra -g -c symtab.c -o symtab.o
-gcc -Wall -Wextra -g -c preproc.c -o preproc.o
-gcc -Wall -Wextra -g -o lincob-bin cobol.tab.o lex.yy.o ast.o symtab.o preproc.o
+make
+```
+
+To clean all build artifacts and temporary `.gen.c` files:
+
+```bash
+make clean
 ```
 
 ---
 
-## Compiling & Running a COBOL Program
+## Usage
 
-1. Translate a `.cob` file into C (`output.c`):
-   ```bash
-   ./lincob-bin program.cob
-   ```
-2. Compile the generated C file together with the LinCob runtime libraries (`cobol_btree.c`, `cobol_screen.c`, `cobol_string.c`):
-   ```bash
-   gcc -Wall -Wextra -O2 output.c cobol_btree.c cobol_screen.c cobol_string.c -o program
-   ```
-3. Run the resulting executable:
-   ```bash
-   ./program
-   ```
+Use the `./lincob` wrapper script to transpile and compile one or more COBOL files into a native binary:
+
+```bash
+./lincob <main.cob> [subprogram1.cob ...] [-I <copybook_dir>] [-o <output_binary>] [--keep-c]
+```
+
+### Command-Line Options
+
+| Option | Description |
+| :--- | :--- |
+| `<main.cob>` | Primary COBOL source file containing the main program. |
+| `[subprogram.cob ...]` | Optional additional COBOL subprograms linked via `CALL`. |
+| `-I <copybook_dir>` | Add a directory to the copybook search path (`COBOL_CPY_PATH`). Defaults to `.`, `./cpy`, and `<install_dir>/cpy`. |
+| `-o <output_binary>` | Specify the name of the resulting executable (defaults to the base name of `<main.cob>`). |
+| `--keep-c` | Retain the intermediate `.gen.c` files generated during compilation for inspection. |
+
+### Examples
+
+**Compile and run a single program:**
+```bash
+./lincob klantenlijst.cob
+./klantenlijst
+```
+
+**Compile a multi-module application with a custom copybook folder and keep the generated C code:**
+```bash
+./lincob main_app.cob sub_calc.cob -I ./copybooks -o app --keep-c
+./app
+```
+
+---
+
+## Project Structure
+
+```text
+.
+├── lincob             # Compiler driver script (transpiles + links runtime & ncurses)
+├── Makefile           # Build configuration for lincob-bin
+├── cobol.l            # Flex lexical analyzer
+├── cobol.y            # Bison grammar and symbol/AST construction
+├── ast.h / ast.c      # Abstract Syntax Tree and C code generator
+├── symtab.h / symtab.c# Symbol table, 88-levels, REDEFINES, and file registry
+├── preproc.c          # Preprocessor for COPY statements and source normalization
+├── cobol_btree.h/.c   # B-Tree runtime for INDEXED file organization
+├── cobol_screen.h/.c  # ncurses runtime for SCREEN SECTION
+└── cobol_string.h/.c  # Runtime helpers for STRING, UNSTRING, and INSPECT
+```
