@@ -474,14 +474,20 @@ static void gen_display_symbol(Symbol *s, VarRef ref_override, int has_index, FI
         } else {
             if (s->scale > 0) {
                 long long div = pow10_int(s->scale);
-                fprintf(out, "printf(\"%%s%%lld.%%0%dlld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL), llabs(%s %% %lldLL));\n",
-                        s->scale, ref, ref, div, ref, div);
+                int int_width = (s->length - s->scale) + (s->is_signed ? 1 : 0);
+                if (int_width < 1) int_width = 1;
+                fprintf(out, "{ char _num_buf[64]; snprintf(_num_buf, sizeof(_num_buf), \"%%s%%lld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL)); printf(\"%%%ds.%%0%dlld\", _num_buf, llabs(%s %% %lldLL)); }\n",
+                        ref, ref, div, int_width, s->scale, ref, div);
             } else {
                 fprintf(out, "printf(\"%%0%dlld\", %s);\n", s->length, ref);
             }
         }
     } else {
-        fprintf(out, "printf(\"%%s\", %s);\n", ref);
+        if (s->length > 0) {
+            fprintf(out, "printf(\"%%-%ds\", %s);\n", s->length, ref);
+        } else {
+            fprintf(out, "printf(\"%%s\", %s);\n", ref);
+        }
     }
 }
 
@@ -591,14 +597,20 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     } else {
                         if (s->scale > 0) {
                             long long div = pow10_int(s->scale);
-                            fprintf(out, "printf(\"%%s%%lld.%%0%dlld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL), llabs(%s %% %lldLL));\n",
-                                     s->scale, ref, ref, div, ref, div);
+                            int int_width = (s->length - s->scale) + (s->is_signed ? 1 : 0);
+                            if (int_width < 1) int_width = 1;
+                            fprintf(out, "{ char _num_buf[64]; snprintf(_num_buf, sizeof(_num_buf), \"%%s%%lld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL)); printf(\"%%%ds.%%0%dlld\\n\", _num_buf, llabs(%s %% %lldLL)); }\n",
+                                    ref, ref, div, int_width, s->scale, ref, div);
                         } else {
-                            fprintf(out, "printf(\"%%0%dlld\", %s);\n", s->length, ref);
+                            fprintf(out, "printf(\"%%0%dlld\\n\", %s);\n", s->length, ref);
                         }
                     }
                 } else {
-                    fprintf(out, "printf(\"%%s\\n\", %s);\n", ref);
+                    if (s->length > 0) {
+                        fprintf(out, "printf(\"%%-%ds\\n\", %s);\n", s->length, ref);
+                    } else {
+                        fprintf(out, "printf(\"%%s\\n\", %s);\n", ref);
+                    }
                 }
                 break;
             }
