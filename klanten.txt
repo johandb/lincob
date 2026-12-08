@@ -1,0 +1,4 @@
+Dit is een regel uit klanten bestand
+Nog een regel
+Hallo
+

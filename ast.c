@@ -838,9 +838,34 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                                 f->c_fp_name, f->filename_str, node->data.open_file.mode, key->c_name, rec->c_name, key_type_flag, st_expr);
                     }
                 } else {
-                    fprintf(out, "%s = fopen(%s, \"%s\");\n", f->c_fp_name, f->filename_str, node->data.open_file.mode);
-                    print_indent(out, indent);
-                    fprintf(out, "if (!%s) { perror(\"Fout bij openen bestand\"); exit(1); }\n", f->c_fp_name);
+                    if (f->status_name[0] != '\0') {
+                        char st_expr[128];
+                        get_status_c_expr(f, st_expr);
+                        fprintf(out, "if (%s != NULL) {\n", f->c_fp_name);
+                        print_indent(out, indent + 1);
+                        fprintf(out, "memcpy(%s, \"41\", 2);\n", st_expr);
+                        print_indent(out, indent);
+                        fprintf(out, "} else {\n");
+                        print_indent(out, indent + 1);
+                        fprintf(out, "%s = fopen(%s, \"%s\");\n", f->c_fp_name, f->filename_str, node->data.open_file.mode);
+                        print_indent(out, indent + 1);
+                        fprintf(out, "if (!%s) {\n", f->c_fp_name);
+                        print_indent(out, indent + 2);
+                        fprintf(out, "memcpy(%s, \"%s\", 2);\n", st_expr,
+                                (strcmp(node->data.open_file.mode, "r") == 0) ? "35" : "30");
+                        print_indent(out, indent + 1);
+                        fprintf(out, "} else {\n");
+                        print_indent(out, indent + 2);
+                        fprintf(out, "memcpy(%s, \"00\", 2);\n", st_expr);
+                        print_indent(out, indent + 1);
+                        fprintf(out, "}\n");
+                        print_indent(out, indent);
+                        fprintf(out, "}\n");
+                    } else {
+                        fprintf(out, "%s = fopen(%s, \"%s\");\n", f->c_fp_name, f->filename_str, node->data.open_file.mode);
+                        print_indent(out, indent);
+                        fprintf(out, "if (!%s) { perror(\"Fout bij openen bestand\"); exit(1); }\n", f->c_fp_name);
+                    }
                 }
                 break;
             }
@@ -871,6 +896,12 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 } else {
                     fprintf(out, "fprintf(%s, \"%%s\\n\", %s);\n", f->c_fp_name, s->c_name);
                 }
+                if (f->status_name[0] != '\0') {
+                    char st_expr[128];
+                    get_status_c_expr(f, st_expr);
+                    print_indent(out, indent);
+                    fprintf(out, "memcpy(%s, ferror(%s) ? \"30\" : \"00\", 2);\n", st_expr, f->c_fp_name);
+                }
                 break;
             }
 
@@ -893,11 +924,23 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 fprintf(out, "char _line_buf[1024];\n");
                 print_indent(out, indent + 1);
                 fprintf(out, "if (fgets(_line_buf, sizeof(_line_buf), %s) == NULL) {\n", f->c_fp_name);
+                if (f->status_name[0] != '\0') {
+                    char st_expr[128];
+                    get_status_c_expr(f, st_expr);
+                    print_indent(out, indent + 2);
+                    fprintf(out, "memcpy(%s, \"10\", 2);\n", st_expr);
+                }
                 if (node->data.read_file.at_end_branch) {
                     gen_nodes(node->data.read_file.at_end_branch, out, indent + 2);
                 }
                 print_indent(out, indent + 1);
                 fprintf(out, "} else {\n");
+                if (f->status_name[0] != '\0') {
+                    char st_expr[128];
+                    get_status_c_expr(f, st_expr);
+                    print_indent(out, indent + 2);
+                    fprintf(out, "memcpy(%s, \"00\", 2);\n", st_expr);
+                }
                 print_indent(out, indent + 2);
                 fprintf(out, "_line_buf[strcspn(_line_buf, \"\\r\\n\")] = '\\0';\n");
 
@@ -1011,7 +1054,23 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 if (f->is_indexed) {
                     fprintf(out, "cob_bt_close(&%s);\n", f->c_fp_name);
                 } else {
-                    fprintf(out, "fclose(%s);\n", f->c_fp_name);
+                    if (f->status_name[0] != '\0') {
+                        char st_expr[128];
+                        get_status_c_expr(f, st_expr);
+                        fprintf(out, "if (%s == NULL) {\n", f->c_fp_name);
+                        print_indent(out, indent + 1);
+                        fprintf(out, "memcpy(%s, \"42\", 2);\n", st_expr);
+                        print_indent(out, indent);
+                        fprintf(out, "} else {\n");
+                        print_indent(out, indent + 1);
+                        fprintf(out, "fclose(%s); %s = NULL;\n", f->c_fp_name, f->c_fp_name);
+                        print_indent(out, indent + 1);
+                        fprintf(out, "memcpy(%s, \"00\", 2);\n", st_expr);
+                        print_indent(out, indent);
+                        fprintf(out, "}\n");
+                    } else {
+                        fprintf(out, "fclose(%s); %s = NULL;\n", f->c_fp_name, f->c_fp_name);
+                    }
                 }
                 break;
             }

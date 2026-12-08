@@ -176,6 +176,11 @@ file_control:
                 fprintf(out, "char _dummy_status_%s[2] = \"00\";\n", c_name);
             }
         } else {
+            FileEntry *f = find_file($2);
+            if (f && $6.status_name[0] != '\0') {
+                strncpy(f->status_name, $6.status_name, 63);
+                f->status_name[63] = '\0';
+            }
             fprintf(out, "FILE *fp_%s = NULL;\n", c_name);
         }
         free($2);
@@ -1033,6 +1038,10 @@ stmt_core:
         $$ = new_delete_indexed($2, $6, $10);
         free($2);
     }
+    | READ IDENTIFIER {
+        $$ = new_read_file($2, NULL, NULL);
+        free($2);
+    }
     | READ IDENTIFIER AT END_KW inner_statements END_READ {
         $$ = new_read_file($2, $5, NULL);
         free($2);
@@ -1047,6 +1056,10 @@ stmt_core:
     }
     | READ IDENTIFIER INVALID KEY inner_statements NOT INVALID KEY inner_statements END_READ {
         $$ = new_read_random($2, $5, $9);
+        free($2);
+    }
+    | READ IDENTIFIER NEXT opt_record_kw {
+        $$ = new_read_next($2, NULL, NULL);
         free($2);
     }
     | READ IDENTIFIER NEXT opt_record_kw AT END_KW inner_statements END_READ {
