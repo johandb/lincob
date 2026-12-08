@@ -13,6 +13,9 @@ static int file_count = 0;
 static ScreenEntry screentab[32];
 static int screen_count = 0;
 
+static char proc_using_vars[32][64];
+static int proc_using_count = 0;
+
 void to_c_name(const char *src, char *dest) {
     int i;
     for (i = 0; src[i] != '\0' && i < 63; i++) {
@@ -43,6 +46,7 @@ void add_symbol(const char *name, VarType type, int len, int scale, int is_edite
     symtab[sym_count].has_dot = has_dot;
     symtab[sym_count].is_signed = is_signed;
     symtab[sym_count].occurs = 0;
+	symtab[sym_count].is_linkage = 0;
 
     if (pic_pattern != NULL) {
         strncpy(symtab[sym_count].pic_pattern, pic_pattern, 63);
@@ -85,11 +89,21 @@ void format_var_ref(const char *var_name, const char *idx_var, int idx_num, char
     }
     if (idx_var && idx_var[0] != '\0') {
         Symbol *idx_s = find_symbol(idx_var);
-        snprintf(out_buf, 128, "%.58s[(%.58s) - 1]", s->c_name, idx_s ? idx_s->c_name : idx_var);
+        char idx_expr[64];
+        if (idx_s) {
+            snprintf(idx_expr, sizeof(idx_expr), "%s%s", idx_s->is_linkage ? "*" : "", idx_s->c_name);
+        } else {
+            snprintf(idx_expr, sizeof(idx_expr), "%s", idx_var);
+        }
+        snprintf(out_buf, 128, "%.58s[(%.58s) - 1]", s->c_name, idx_expr);
     } else if (idx_num > 0) {
         snprintf(out_buf, 128, "%.63s[%d]", s->c_name, idx_num - 1);
     } else {
-        snprintf(out_buf, 128, "%.63s", s->c_name);
+        if (s->type == TYPE_NUM && s->is_linkage) {
+            snprintf(out_buf, 128, "(*%s)", s->c_name);
+        } else {
+            snprintf(out_buf, 128, "%s", s->c_name);
+        }
     }
 }
 
@@ -215,4 +229,25 @@ ScreenEntry* find_screen(const char *screen_name) {
         }
     }
     return NULL;
+}
+
+void set_symbol_linkage(const char *name) {
+    Symbol *s = find_symbol(name);
+    if (s) s->is_linkage = 1;
+}
+
+void add_proc_using(const char *var_name) {
+    if (proc_using_count >= 32) {
+        fprintf(stderr, "Fout: Te veel USING parameters\n");
+        exit(1);
+    }
+    strncpy(proc_using_vars[proc_using_count], var_name, 63);
+    proc_using_vars[proc_using_count][63] = '\0';
+    proc_using_count++;
+}
+
+int get_proc_using_count(void) { return proc_using_count; }
+
+Symbol* get_proc_using_symbol(int idx) {
+    return find_symbol(proc_using_vars[idx]);
 }

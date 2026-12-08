@@ -37,6 +37,7 @@ typedef enum {
     NODE_DISPLAY_STR,
     NODE_DISPLAY_VAR,
     NODE_DISPLAY_SCREEN,
+    NODE_DISPLAY_LIST,
     NODE_ACCEPT_SCREEN,
     NODE_MOVE_NUM,
     NODE_MOVE_STR,
@@ -66,6 +67,8 @@ typedef enum {
     NODE_START_INDEXED,
     NODE_STRING,
     NODE_UNSTRING,
+	NODE_CALL,
+    NODE_EXIT_PROGRAM,
 } NodeType;
 
 /* 4. Voorwaarden voor IF, PERFORM UNTIL en EVALUATE */
@@ -123,6 +126,23 @@ typedef struct UnstringTarget {
     VarRef var_ref;
     struct UnstringTarget *next;
 } UnstringTarget;
+
+/* Voeg CallArg struct toe boven ASTNode */
+typedef struct CallArg {
+    int by_content;         /* 0 = BY REFERENCE (standaard), 1 = BY CONTENT */
+    int is_literal;         /* 1 = literal, 0 = var_ref */
+    int num_val;
+    char *str_val;
+    VarRef var_ref;
+    struct CallArg *next;
+} CallArg;
+
+typedef struct DisplayItem {
+    int is_literal;         /* 1 = string literal, 0 = var_ref */
+    char *str_val;
+    VarRef var_ref;
+    struct DisplayItem *next;
+} DisplayItem;
 
 /* 6. De hoofd-node van de Abstract Syntax Tree */
 typedef struct ASTNode {
@@ -199,7 +219,14 @@ typedef struct ASTNode {
             char *delim_str;
             UnstringTarget *targets;
         } unstring_stmt;
-
+		struct {
+            char prog_name[64];
+            CallArg *args;
+        } call_stmt;
+                struct {
+            DisplayItem *items;
+            int no_advancing;
+        } display_list;
     } data;
 } ASTNode;
 
@@ -263,5 +290,17 @@ ASTNode* new_string_stmt(StringPart *parts, VarRef dest);
 UnstringTarget* new_unstring_target(VarRef ref);
 UnstringTarget* append_unstring_target(UnstringTarget *list, UnstringTarget *t);
 ASTNode* new_unstring_stmt(VarRef src, int delim_is_space, char *delim_str, UnstringTarget *targets);
+
+void set_program_name(const char *name);
+CallArg* new_call_arg_var(VarRef ref, int by_content);
+CallArg* new_call_arg_lit(int is_num, int num, char *str);
+CallArg* append_call_arg(CallArg *list, CallArg *arg);
+ASTNode* new_call_stmt(const char *prog_name, CallArg *args);
+ASTNode* new_exit_program(void);
+
+DisplayItem* new_display_item_str(char *str);
+DisplayItem* new_display_item_var(VarRef ref);
+DisplayItem* append_display_item(DisplayItem *list, DisplayItem *item);
+ASTNode* new_display_list(DisplayItem *items, int no_advancing);
 
 #endif

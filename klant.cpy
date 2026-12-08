@@ -1,0 +1,4 @@
+       01 WS-KLANT.
+          05 WS-KLANT-ID     PIC 9(4)    VALUE 1001.
+          05 WS-KLANT-NAAM   PIC X(20)   VALUE SPACES.
+          05 WS-KLANT-SALDO  PIC 9(5)V99 VALUE 0.

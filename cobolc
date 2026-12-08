@@ -7,17 +7,22 @@ COMPILER="$SCRIPT_DIR/cobolc-bin"
 RUNTIME_FILES=("$SCRIPT_DIR/cobol_screen.c" "$SCRIPT_DIR/cobol_btree.c" "$SCRIPT_DIR/cobol_string.c")
 
 if [ $# -lt 1 ]; then
-    echo "Gebruik: ./cobolc <bestand.cob> [-o <uitvoerbestand>] [--keep-c]"
+    echo "Gebruik: ./cobolc <hoofdbestand.cob> [subprog1.cob ...] [-I <cpy_map>] [-o <uitvoerbestand>] [--keep-c]"
     exit 1
 fi
 
-INPUT_FILE=""
+INPUT_FILES=()
+COPY_PATHS=("." "./cpy" "$SCRIPT_DIR/cpy")
 OUTPUT_FILE=""
 KEEP_C=0
 
 # Verwerk command-line argumenten
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        -I)
+            COPY_PATHS+=("$2")
+            shift 2
+            ;;
         -o)
             OUTPUT_FILE="$2"
             shift 2
@@ -27,34 +32,53 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         *)
-            INPUT_FILE="$1"
+            INPUT_FILES+=("$1")
             shift
             ;;
     esac
 done
 
-if [ ! -f "$INPUT_FILE" ]; then
-    echo "Fout: Bestand '$INPUT_FILE' niet gevonden."
+if [ ${#INPUT_FILES[@]} -eq 0 ]; then
+    echo "Fout: Geen invoerbestanden opgegeven."
     exit 1
 fi
 
-# Bepaal standaard uitvoernaam als -o niet is opgegeven (bijv. testform.cob -> testform)
+for f in "${INPUT_FILES[@]}"; do
+    if [ ! -f "$f" ]; then
+        echo "Fout: Bestand '$f' niet gevonden."
+        exit 1
+    fi
+done
+
+# Bepaal standaard uitvoernaam op basis van het eerste bestand
 if [ -z "$OUTPUT_FILE" ]; then
-    BASENAME="$(basename "$INPUT_FILE")"
+    BASENAME="$(basename "${INPUT_FILES[0]}")"
     OUTPUT_FILE="${BASENAME%.*}"
 fi
 
-# Stap 1: Compileer COBOL naar tijdelijke C-code
-"$COMPILER" "$INPUT_FILE"
+# Zet zoekpaden om naar een dubbelpunt-gescheiden lijst (bijv. .:./cpy:/pad/naar/cpy)
+export COBOL_CPY_PATH
+COBOL_CPY_PATH="$(IFS=:; echo "${COPY_PATHS[*]}")"
 
-# Stap 2: Compileer C-code + runtime-bibliotheken met GCC
-gcc -Wall -Wextra -g -I"$SCRIPT_DIR" output.c "${RUNTIME_FILES[@]}" -o "$OUTPUT_FILE" -lncurses
+GEN_C_FILES=()
 
-# Stap 3: Ruim output.c op (tenzij --keep-c is meegegeven)
+# Stap 1: Compileer elk COBOL-bestand naar een eigen .gen.c bestand
+for f in "${INPUT_FILES[@]}"; do
+    "$COMPILER" "$f"
+    BASE="$(basename "$f")"
+    GEN_NAME="${BASE%.*}.gen.c"
+    mv output.c "$GEN_NAME"
+    GEN_C_FILES+=("$GEN_NAME")
+done
+
+# Stap 2: Compileer alle gegenereerde C-bestanden + runtime-bibliotheken samen met GCC
+gcc -Wall -Wextra -g -I"$SCRIPT_DIR" "${GEN_C_FILES[@]}" "${RUNTIME_FILES[@]}" -o "$OUTPUT_FILE" -lncurses
+
+# Stap 3: Ruim tijdelijke .gen.c bestanden op (tenzij --keep-c is meegegeven)
 if [ "$KEEP_C" -eq 0 ]; then
-    rm -f output.c
+    rm -f "${GEN_C_FILES[@]}"
 else
-    mv output.c "${OUTPUT_FILE}.c"
+    echo "Gegenereerde C-bestanden bewaard: ${GEN_C_FILES[*]}"
 fi
 
 echo "Succesvol gecompileerd: $OUTPUT_FILE"

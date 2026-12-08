@@ -102,6 +102,14 @@
 "TIMES"             { return TIMES; }
 "VARYING"           { return VARYING; }
 
+"LINKAGE"           { return LINKAGE; }
+"CALL"              { return CALL; }
+"REFERENCE"         { return REFERENCE; }
+"CONTENT"           { return CONTENT; }
+"EXIT"              { return EXIT_KW; }
+"PROGRAM"           { return PROGRAM_KW; }
+"GOBACK"            { return GOBACK; }
+
 "STRING"            { return STRING_KW; }
 "UNSTRING"          { return UNSTRING_KW; }
 "DELIMITED"         { return DELIMITED; }

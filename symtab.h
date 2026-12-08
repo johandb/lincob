@@ -19,6 +19,7 @@ typedef struct {
     int is_group;           /* 1 als het een 01-groepsrecord is, anders 0 */
     int is_signed;          /* 1 als PIC begint met S (bijv. S9(4)V99), anders 0 */
     int occurs;             /* 0 = gewone variabele, > 0 = array grootte */
+	int is_linkage;         /* Nieuw: 1 als variabele uit LINKAGE SECTION komt */
 } Symbol;
 
 typedef struct {
@@ -60,5 +61,10 @@ void format_var_ref(const char *var_name, const char *idx_var, int idx_num, char
 
 void add_screen(const char *screen_name);
 ScreenEntry* find_screen(const char *screen_name);
+
+void set_symbol_linkage(const char *name);
+void add_proc_using(const char *var_name);
+int get_proc_using_count(void);
+Symbol* get_proc_using_symbol(int idx);
 
 #endif

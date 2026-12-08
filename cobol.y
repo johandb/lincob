@@ -76,10 +76,15 @@ static void append_struct_init(const char *val_str) {
     int occurs_cnt;
 
     VarRef var_ref;
+	CallArg *call_arg;
+    DisplayItem *disp_item;
 
     StringPart *str_part;
     UnstringTarget *unstr_target;
-    struct { int dtype; char *dstr; } str_delim;
+    struct { 
+		int dtype; 
+		char *dstr; 
+	} str_delim;
 }
 
 %token ENVIRONMENT INPUT_OUTPUT FILE_CONTROL SELECT ASSIGN ORGANIZATION IS LINE SEQUENTIAL
@@ -101,6 +106,7 @@ static void append_struct_init(const char *val_str) {
 %token SPACES_KW ZEROS_KW
 %token OCCURS TIMES VARYING
 %token STRING_KW UNSTRING_KW DELIMITED SIZE_KW END_STRING END_UNSTRING
+%token LINKAGE CALL REFERENCE CONTENT EXIT_KW PROGRAM_KW GOBACK
 
 %left OR
 %left AND
@@ -123,6 +129,10 @@ static void append_struct_init(const char *val_str) {
 %type <str_part> string_parts string_part
 %type <str_delim> opt_delimited
 %type <unstr_target> unstring_targets
+%type <call_arg> call_args call_arg
+%type <num> opt_by_mode
+%type <disp_item> display_items display_item
+
 
 %%
 
@@ -133,9 +143,9 @@ program:
 id_division:
     IDENTIFICATION DIVISION DOT
     PROGRAM_ID DOT IDENTIFIER DOT {
+        set_program_name($6);
         fprintf(out, "/* Gegenereerd uit COBOL programma: %s */\n", $6);
         fprintf(out, "#include <stdio.h>\n#include <string.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include \"cobol_btree.h\"\n#include \"cobol_screen.h\"\n#include \"cobol_string.h\"\n\n");
-
         add_symbol("WS-CRT-STATUS", TYPE_NUM, 4, 0, 0, 0, 0, "9(4)");
         free($6);
     }
@@ -206,9 +216,54 @@ opt_access_mode:
     ;
 
 data_division:
-    | DATA DIVISION DOT file_section working_storage screen_section
+    | DATA DIVISION DOT file_section working_storage linkage_section screen_section
     ;
 
+linkage_section:
+    /* leeg */
+    | LINKAGE SECTION DOT linkage_declarations
+    ;
+
+linkage_declarations:
+    /* leeg */
+    | linkage_declarations linkage_decl
+    ;
+
+linkage_decl:
+    NUMBER IDENTIFIER PIC PIC_PATTERN opt_occurs DOT {
+        int is_signed = (toupper((unsigned char)$4[0]) == 'S');
+        const char *pat = is_signed ? $4 + 1 : $4;
+        char pic_type = toupper((unsigned char)pat[0]);
+
+        if (pic_type == '9' || pic_type == 'Z') {
+            int is_edited = (strchr(pat, 'Z') != NULL || strchr(pat, 'z') != NULL || strchr(pat, '.') != NULL);
+            int has_dot = (strchr(pat, '.') != NULL);
+            int int_digits = 0, scale = 0, after_sep = 0;
+            for (int i = 0; pat[i] != '\0'; i++) {
+                char c = toupper((unsigned char)pat[i]);
+                if (c == 'V' || c == '.') after_sep = 1;
+                else if (c == '9' || c == 'Z') {
+                    int count = 1;
+                    if (pat[i + 1] == '(') {
+                        count = atoi(pat + i + 2);
+                        while (pat[i] != ')' && pat[i] != '\0') i++;
+                    }
+                    if (after_sep) scale += count;
+                    else int_digits += count;
+                }
+            }
+            add_symbol($2, TYPE_NUM, int_digits + scale, scale, is_edited, has_dot, is_signed, $4);
+        } else {
+            int len = (pat[1] == '(') ? atoi(pat + 2) : (int)strlen(pat);
+            add_symbol($2, TYPE_STR, len, 0, 0, 0, 0, $4);
+        }
+        if ($5 > 0) set_symbol_occurs($2, $5);
+        set_symbol_linkage($2);
+        free($2);
+        free($4);
+    }
+    ;
+	
 screen_section:
     /* leeg */
     | SCREEN SECTION DOT screen_entries {
@@ -602,8 +657,34 @@ var_ref:
     ;
 
 proc_division:
-    PROCEDURE DIVISION DOT top_statements {
-        generate_c_code($4, out);
+    PROCEDURE DIVISION opt_proc_using DOT top_statements {
+        generate_c_code($5, out);
+    }
+    ;
+
+opt_proc_using:
+    /* leeg */
+    | USING proc_using_list
+    ;
+
+proc_using_list:
+    IDENTIFIER {
+        Symbol *s = find_symbol($1);
+        if (!s || !s->is_linkage) {
+            fprintf(stderr, "Fout op regel %d: USING parameter '%s' moet in LINKAGE SECTION staan\n", yylineno, $1);
+            exit(1);
+        }
+        add_proc_using($1);
+        free($1);
+    }
+    | proc_using_list IDENTIFIER {
+        Symbol *s = find_symbol($2);
+        if (!s || !s->is_linkage) {
+            fprintf(stderr, "Fout op regel %d: USING parameter '%s' moet in LINKAGE SECTION staan\n", yylineno, $2);
+            exit(1);
+        }
+        add_proc_using($2);
+        free($2);
     }
     ;
 
@@ -695,14 +776,14 @@ condition:
     ;
 
 stmt_core:
-    DISPLAY STRING_LITERAL {
-        $$ = new_display_str($2);
-    }
-    | DISPLAY var_ref {
-        if ($2.idx_num == 0 && $2.idx_var[0] == '\0' && find_screen($2.name) != NULL) {
-            $$ = new_display_screen($2.name);
+    DISPLAY display_items {
+        /* Controleer of het één enkel item is dat naar een SCREEN verwijst */
+        if ($2 && $2->next == NULL && !$2->is_literal &&
+            $2->var_ref.idx_num == 0 && $2->var_ref.idx_var[0] == '\0' &&
+            find_screen($2->var_ref.name) != NULL) {
+            $$ = new_display_screen($2->var_ref.name);
         } else {
-            $$ = new_display_var($2);
+            $$ = new_display_list($2, 0);
         }
     }
     | ACCEPT IDENTIFIER {
@@ -819,6 +900,20 @@ stmt_core:
         $$ = new_perform_varying($3, $5, NULL, $7, $9, $10);
         free($3);
     }
+	| CALL STRING_LITERAL {
+        $$ = new_call_stmt($2, NULL);
+        free($2);
+    }
+    | CALL STRING_LITERAL USING call_args {
+        $$ = new_call_stmt($2, $4);
+        free($2);
+    }
+    | EXIT_KW PROGRAM_KW {
+        $$ = new_exit_program();
+    }
+    | GOBACK {
+        $$ = new_exit_program();
+    }	
     | PERFORM VARYING IDENTIFIER FROM IDENTIFIER BY NUMBER UNTIL condition inner_statements END_PERFORM {
         $$ = new_perform_varying($3, 0, $5, $7, $9, $10);
         free($3); free($5);
@@ -944,6 +1039,20 @@ stmt_core:
     }
     ;
 
+display_items:
+    display_item { $$ = $1; }
+    | display_items display_item { $$ = append_display_item($1, $2); }
+    ;
+
+display_item:
+    STRING_LITERAL {
+        $$ = new_display_item_str($1);
+    }
+    | var_ref {
+        $$ = new_display_item_var($1);
+    }
+    ;
+
 opt_record_kw: /* leeg */ { $$ = NULL; } | RECORD { $$ = NULL; } ;
 
 start_op:
@@ -1054,6 +1163,35 @@ unstring_targets:
     | unstring_targets var_ref { $$ = append_unstring_target($1, new_unstring_target($2)); }
     ;
 
+opt_by_mode:
+    /* leeg */         { $$ = 0; } /* Standaard: BY REFERENCE */
+    | BY REFERENCE     { $$ = 0; }
+    | REFERENCE        { $$ = 0; }
+    | BY CONTENT       { $$ = 1; }
+    | CONTENT          { $$ = 1; }
+    ;
+
+call_args:
+    call_arg { $$ = $1; }
+    | call_args call_arg { $$ = append_call_arg($1, $2); }
+    ;
+
+call_arg:
+    opt_by_mode var_ref {
+        if (!find_symbol($2.name)) {
+            fprintf(stderr, "Fout op regel %d: Onbekende variabele '%s' in CALL USING\n", yylineno, $2.name);
+            exit(1);
+        }
+        $$ = new_call_arg_var($2, $1);
+    }
+    | opt_by_mode NUMBER {
+        $$ = new_call_arg_lit(1, $2, NULL);
+    }
+    | opt_by_mode STRING_LITERAL {
+        $$ = new_call_arg_lit(0, 0, $2);
+    }
+    ;
+	
 %%
 
 void yyerror(const char *s) {

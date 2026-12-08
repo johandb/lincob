@@ -5,6 +5,7 @@
 
 static void gen_condition(Condition *cond, FILE *out);
 static void gen_nodes(ASTNode *node, FILE *out, int indent);
+static char program_c_name[64] = "cobol_program";
 
 static void print_indent(FILE *out, int indent) {
     for (int i = 0; i < indent; i++) fprintf(out, "    ");
@@ -491,6 +492,54 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
     while (node) {
         print_indent(out, indent);
         switch (node->type) {
+            case NODE_DISPLAY_LIST: {
+                for (DisplayItem *it = node->data.display_list.items; it != NULL; it = it->next) {
+                    if (it != node->data.display_list.items) {
+                        print_indent(out, indent);
+                    }
+                    if (it->is_literal) {
+                        fprintf(out, "printf(\"%%s\", %s);\n", it->str_val);
+                    } else {
+                        Symbol *s = find_symbol(it->var_ref.name);
+                        if (!s) {
+                            fprintf(stderr, "Fout: Onbekende variabele '%s'\n", it->var_ref.name);
+                            exit(1);
+                        }
+                        char ref[128];
+                        format_var_ref(it->var_ref.name, it->var_ref.idx_var, it->var_ref.idx_num, ref);
+
+                        if (s->type == TYPE_NUM) {
+                            if (s->is_edited) {
+                                int int_width = s->length - s->scale;
+                                if (int_width < 1) int_width = 1;
+                                if (s->scale > 0) {
+                                    long long div = pow10_int(s->scale);
+                                    fprintf(out, "printf(\"%%*lld.%%0%dlld\", %d, %s / %lldLL, llabs(%s %% %lldLL));\n",
+                                            s->scale, int_width, ref, div, ref, div);
+                                } else {
+                                    fprintf(out, "printf(\"%%*lld\", %d, %s);\n", int_width, ref);
+                                }
+                            } else {
+                                if (s->scale > 0) {
+                                    long long div = pow10_int(s->scale);
+                                    fprintf(out, "printf(\"%%s%%lld.%%0%dlld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL), llabs(%s %% %lldLL));\n",
+                                            s->scale, ref, ref, div, ref, div);
+                                } else {
+                                    fprintf(out, "printf(\"%%lld\", %s);\n", ref);
+                                }
+                            }
+                        } else {
+                            fprintf(out, "printf(\"%%s\", %s);\n", ref);
+                        }
+                    }
+                }
+                if (!node->data.display_list.no_advancing) {
+                    print_indent(out, indent);
+                    fprintf(out, "printf(\"\\n\");\n");
+                }
+                break;
+            }
+
             case NODE_DISPLAY_STR:
                 fprintf(out, "printf(\"%%s\\n\", %s);\n", node->data.str_val);
                 break;
@@ -575,8 +624,13 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                         fprintf(out, "%s = %s / %lldLL;\n", dest_ref, src_ref, div);
                     }
                 } else {
-                    fprintf(out, "snprintf(%s, sizeof(%s), \"%%s\", %s);\n",
-                            dest_ref, dest_ref, src_ref);
+                    if (dest->is_linkage) {
+                        fprintf(out, "snprintf(%s, %d, \"%%s\", %s);\n",
+                        dest_ref, dest->length + 1, src_ref);
+                    } else {
+                        fprintf(out, "snprintf(%s, sizeof(%s), \"%%s\", %s);\n",
+                        dest_ref, dest_ref, src_ref);
+                    }
                 }
                 break;
             }
@@ -600,36 +654,62 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
             }
 
             case NODE_MOVE_STR: {
+                Symbol *dst = find_symbol(node->data.move_str.target.name);
                 char ref[128];
-                format_var_ref(node->data.move_str.target.name, node->data.move_str.target.idx_var, node->data.move_str.target.idx_num, ref);
-                fprintf(out, "snprintf(%s, sizeof(%s), \"%%s\", %s);\n",
-                        ref, ref, node->data.move_str.str);
+                format_var_ref(node->data.move_str.target.name,
+                               node->data.move_str.target.idx_var,
+                               node->data.move_str.target.idx_num,
+                               ref);
+
+                if (dst && dst->is_linkage) {
+                    fprintf(out, "snprintf(%s, %d, \"%%s\", %s);\n",
+                            ref, dst->length + 1, node->data.move_str.str);
+                } else {
+                    fprintf(out, "snprintf(%s, sizeof(%s), \"%%s\", %s);\n",
+                            ref, ref, node->data.move_str.str);
+                }
                 break;
             }
 
             case NODE_ADD_NUM: {
                 Symbol *s = find_symbol(node->data.add_num.var_name);
                 long long scaled_val = (long long)node->data.add_num.num * pow10_int(s->scale);
-                fprintf(out, "%s += %lldLL;\n", s->c_name, scaled_val);
+                if (s->is_linkage) {
+                    fprintf(out, "(*%s) += %lldLL;\n", s->c_name, scaled_val);
+                } else {
+                    fprintf(out, "%s += %lldLL;\n", s->c_name, scaled_val);
+                }
                 break;
-            }
+            }            
 
             case NODE_SUB_NUM: {
                 Symbol *s = find_symbol(node->data.add_num.var_name);
                 long long scaled_val = (long long)node->data.add_num.num * pow10_int(s->scale);
-                fprintf(out, "%s -= %lldLL;\n", s->c_name, scaled_val);
+                if (s->is_linkage) {
+                    fprintf(out, "(*%s) -= %lldLL;\n", s->c_name, scaled_val);
+                } else {
+                    fprintf(out, "%s -= %lldLL;\n", s->c_name, scaled_val);
+                }                
                 break;
             }
 
             case NODE_MUL_NUM: {
                 Symbol *s = find_symbol(node->data.add_num.var_name);
-                fprintf(out, "%s *= %dLL;\n", s->c_name, node->data.add_num.num);
+                if (s->is_linkage) {
+                    fprintf(out, "(*%s) *= %dLL;\n", s->c_name, node->data.add_num.num);
+                } else {
+                    fprintf(out, "%s *= %dLL;\n", s->c_name, node->data.add_num.num);
+                }                
                 break;
             }
 
             case NODE_DIV_NUM: {
                 Symbol *s = find_symbol(node->data.add_num.var_name);
-                fprintf(out, "%s /= %dLL;\n", s->c_name, node->data.add_num.num);
+                if (s->is_linkage) {
+                    fprintf(out, "(*%s) /= %dLL;\n", s->c_name, node->data.add_num.num);
+                } else {
+                    fprintf(out, "%s /= %dLL;\n", s->c_name, node->data.add_num.num);
+                }                
                 break;
             }
 
@@ -933,7 +1013,9 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 }
                 break;
             }
+
             case NODE_STRING: {
+                Symbol *dst = find_symbol(node->data.string_stmt.dest.name);
                 char dest_ref[128];
                 format_var_ref(node->data.string_stmt.dest.name,
                                node->data.string_stmt.dest.idx_var,
@@ -959,7 +1041,11 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 print_indent(out, indent + 1);
                 fprintf(out, "};\n");
                 print_indent(out, indent + 1);
-                fprintf(out, "cob_string_concat(%s, sizeof(%s), _str_items, %d);\n", dest_ref, dest_ref, cnt);
+                if (dst && dst->is_linkage) {
+                    fprintf(out, "cob_string_concat(%s, %d, _str_items, %d);\n", dest_ref, dst->length + 1, cnt);
+                } else {
+                    fprintf(out, "cob_string_concat(%s, sizeof(%s), _str_items, %d);\n", dest_ref, dest_ref, cnt);
+                }
                 print_indent(out, indent);
                 fprintf(out, "}\n");
                 break;
@@ -986,9 +1072,14 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 fprintf(out, "size_t _unstr_sizes[] = { ");
                 cnt = 0;
                 for (UnstringTarget *t = node->data.unstring_stmt.targets; t != NULL; t = t->next) {
+                    Symbol *tsym = find_symbol(t->var_ref.name);
                     char tref[128];
                     format_var_ref(t->var_ref.name, t->var_ref.idx_var, t->var_ref.idx_num, tref);
-                    fprintf(out, "%ssizeof(%s)", (cnt > 0 ? ", " : ""), tref);
+                    if (tsym && tsym->is_linkage) {
+                        fprintf(out, "%s%d", (cnt > 0 ? ", " : ""), tsym->length + 1);
+                    } else {
+                        fprintf(out, "%ssizeof(%s)", (cnt > 0 ? ", " : ""), tref);
+                    }
                     cnt++;
                 }
                 fprintf(out, " };\n");
@@ -998,6 +1089,85 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 fprintf(out, "}\n");
                 break;
             }
+
+            case NODE_CALL: {
+                fprintf(out, "{\n");
+                print_indent(out, indent + 1);
+                fprintf(out, "extern void %s(", node->data.call_stmt.prog_name);
+                int p_idx = 0;
+                for (CallArg *a = node->data.call_stmt.args; a != NULL; a = a->next, p_idx++) {
+                    if (p_idx > 0) fprintf(out, ", ");
+                    if (a->is_literal) {
+                        fprintf(out, "%s", a->str_val ? "char *" : "long long *");
+                    } else {
+                        Symbol *s = find_symbol(a->var_ref.name);
+                        if (s->is_group) fprintf(out, "void *");
+                        else if (s->type == TYPE_NUM) fprintf(out, "long long *");
+                        else fprintf(out, "char *");
+                    }
+                }
+                fprintf(out, ");\n");
+
+                int idx = 0;
+                for (CallArg *a = node->data.call_stmt.args; a != NULL; a = a->next, idx++) {
+                    if (a->is_literal) {
+                        print_indent(out, indent + 1);
+                        if (a->str_val) {
+                            fprintf(out, "char _call_tmp_%d[256]; snprintf(_call_tmp_%d, 256, \"%%s\", %s);\n", idx, idx, a->str_val);
+                        } else {
+                            fprintf(out, "long long _call_tmp_%d = %dLL;\n", idx, a->num_val);
+                        }
+                    } else if (a->by_content) {
+                        Symbol *s = find_symbol(a->var_ref.name);
+                        char ref[128];
+                        format_var_ref(a->var_ref.name, a->var_ref.idx_var, a->var_ref.idx_num, ref);
+                        print_indent(out, indent + 1);
+                        if (s->type == TYPE_NUM) {
+                            fprintf(out, "long long _call_tmp_%d = %s;\n", idx, ref);
+                        } else {
+                            fprintf(out, "char _call_tmp_%d[%d]; memcpy(_call_tmp_%d, %s, sizeof(_call_tmp_%d));\n",
+                                    idx, s->length + 1, idx, ref, idx);
+                        }
+                    }
+                }
+
+                print_indent(out, indent + 1);
+                fprintf(out, "%s(", node->data.call_stmt.prog_name);
+                idx = 0;
+                for (CallArg *a = node->data.call_stmt.args; a != NULL; a = a->next, idx++) {
+                    if (idx > 0) fprintf(out, ", ");
+                    if (a->is_literal || a->by_content) {
+                        if (a->str_val || (!a->is_literal && find_symbol(a->var_ref.name)->type == TYPE_STR)) {
+                            fprintf(out, "_call_tmp_%d", idx);
+                        } else {
+                            fprintf(out, "&_call_tmp_%d", idx);
+                        }
+                    } else {
+                        Symbol *s = find_symbol(a->var_ref.name);
+                        char ref[128];
+                        format_var_ref(a->var_ref.name, a->var_ref.idx_var, a->var_ref.idx_num, ref);
+                        if (s->is_group) {
+                            fprintf(out, "%s&%s", s->is_linkage ? "" : "", s->c_name);
+                        } else if (s->type == TYPE_NUM && s->occurs == 0) {
+                            if (s->is_linkage && a->var_ref.idx_num == 0 && a->var_ref.idx_var[0] == '\0') {
+                                fprintf(out, "%s", s->c_name);
+                            } else {
+                                fprintf(out, "&%s", ref);
+                            }
+                        } else {
+                            fprintf(out, "%s", ref);
+                        }
+                    }
+                }
+                fprintf(out, ");\n");
+                print_indent(out, indent);
+                fprintf(out, "}\n");
+                break;
+            }
+
+            case NODE_EXIT_PROGRAM:
+                fprintf(out, "return;\n");
+                break;
 
             case NODE_STOP_RUN:
                 fprintf(out, "cob_screen_close();\n");
@@ -1017,13 +1187,36 @@ void generate_c_code(ASTNode *root, FILE *out) {
     }
     fprintf(out, "\n");
 
-    fprintf(out, "int main(void) {\n");
-    if (root != NULL && root->type == NODE_PARAGRAPH) {
-        fprintf(out, "    %s();\n", root->data.paragraph.name);
+    int using_cnt = get_proc_using_count();
+    if (using_cnt > 0) {
+        fprintf(out, "void %s(", program_c_name);
+        for (int i = 0; i < using_cnt; i++) {
+            Symbol *s = get_proc_using_symbol(i);
+            if (i > 0) fprintf(out, ", ");
+            if (s->is_group) {
+                fprintf(out, "void *%s", s->c_name);
+            } else if (s->type == TYPE_NUM) {
+                fprintf(out, "long long *%s", s->c_name);
+            } else {
+                fprintf(out, "char *%s", s->c_name);
+            }
+        }
+        fprintf(out, ") {\n");
+        if (root != NULL && root->type == NODE_PARAGRAPH) {
+            fprintf(out, "    %s();\n", root->data.paragraph.name);
+        } else {
+            gen_nodes(root, out, 1);
+        }
+        fprintf(out, "}\n\n");
     } else {
-        gen_nodes(root, out, 1);
+        fprintf(out, "int main(void) {\n");
+        if (root != NULL && root->type == NODE_PARAGRAPH) {
+            fprintf(out, "    %s();\n", root->data.paragraph.name);
+        } else {
+            gen_nodes(root, out, 1);
+        }
+        fprintf(out, "    return 0;\n}\n\n");
     }
-    fprintf(out, "    return 0;\n}\n\n");
 
     for (ASTNode *curr = root; curr != NULL; curr = curr->next) {
         if (curr->type == NODE_PARAGRAPH) {
@@ -1176,5 +1369,90 @@ ASTNode* new_unstring_stmt(VarRef src, int delim_is_space, char *delim_str, Unst
     n->data.unstring_stmt.delim_is_space = delim_is_space;
     n->data.unstring_stmt.delim_str = delim_str;
     n->data.unstring_stmt.targets = targets;
+    return n;
+}
+
+void set_program_name(const char *name) {
+    to_c_name(name, program_c_name);
+}
+
+CallArg* new_call_arg_var(VarRef ref, int by_content) {
+    CallArg *a = calloc(1, sizeof(CallArg));
+    a->by_content = by_content;
+    a->is_literal = 0;
+    a->var_ref = ref;
+    return a;
+}
+
+CallArg* new_call_arg_lit(int is_num, int num, char *str) {
+    (void)is_num;
+    CallArg *a = calloc(1, sizeof(CallArg));
+    a->by_content = 1;
+    a->is_literal = 1;
+    a->num_val = num;
+    a->str_val = str;
+    return a;
+}
+
+CallArg* append_call_arg(CallArg *list, CallArg *arg) {
+    if (!list) return arg;
+    CallArg *curr = list;
+    while (curr->next) curr = curr->next;
+    curr->next = arg;
+    return list;
+}
+
+ASTNode* new_call_stmt(const char *prog_name, CallArg *args) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_CALL;
+    char raw[64];
+    /* Verwijder eventuele aanhalingstekens van STRING_LITERAL */
+    if (prog_name[0] == '"') {
+        strncpy(raw, prog_name + 1, 63);
+        raw[63] = '\0';
+        char *q = strchr(raw, '"');
+        if (q) *q = '\0';
+    } else {
+        strncpy(raw, prog_name, 63);
+        raw[63] = '\0';
+    }
+    to_c_name(raw, n->data.call_stmt.prog_name);
+    n->data.call_stmt.args = args;
+    return n;
+}
+
+ASTNode* new_exit_program(void) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_EXIT_PROGRAM;
+    return n;
+}
+
+DisplayItem* new_display_item_str(char *str) {
+    DisplayItem *item = calloc(1, sizeof(DisplayItem));
+    item->is_literal = 1;
+    item->str_val = str;
+    return item;
+}
+
+DisplayItem* new_display_item_var(VarRef ref) {
+    DisplayItem *item = calloc(1, sizeof(DisplayItem));
+    item->is_literal = 0;
+    item->var_ref = ref;
+    return item;
+}
+
+DisplayItem* append_display_item(DisplayItem *list, DisplayItem *item) {
+    if (!list) return item;
+    DisplayItem *curr = list;
+    while (curr->next) curr = curr->next;
+    curr->next = item;
+    return list;
+}
+
+ASTNode* new_display_list(DisplayItem *items, int no_advancing) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_DISPLAY_LIST;
+    n->data.display_list.items = items;
+    n->data.display_list.no_advancing = no_advancing;
     return n;
 }
