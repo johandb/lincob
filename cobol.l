@@ -70,6 +70,9 @@
 "VALUE"             { return VALUE; }
 "PROCEDURE"         { return PROCEDURE; }
 "DISPLAY"           { return DISPLAY; }
+"WITH"              { return WITH; }
+"NO"                { return NO; }
+"ADVANCING"         { return ADVANCING; }
 "MOVE"              { return MOVE; }
 "TO"                { return TO; }
 "ADD"               { return ADD; }

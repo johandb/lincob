@@ -19,5 +19,8 @@
 
            COPY toon-klant.
 
+           DISPLAY "Naam: " WITH NO ADVANCING.
+           DISPLAY WS-KLANT-NAAM.
+
            DISPLAY "Backup naam: " BACKUP-KLANT-NAAM.
            STOP RUN.

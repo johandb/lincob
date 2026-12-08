@@ -20,6 +20,7 @@ FILE *out;
 char current_01_record[64] = "";
 char struct_init_buf[2048] = "";
 int struct_init_count = 0;
+int parse_failed = 0;
 
 ScreenEntry *current_screen = NULL;
 
@@ -91,6 +92,7 @@ static void append_struct_init(const char *val_str) {
 %token FILE_KW FD OPEN OUTPUT EXTEND INPUT READ WRITE CLOSE AT END_KW NOT END_READ
 %token IDENTIFICATION DIVISION PROGRAM_ID DATA WORKING_STORAGE SECTION PIC VALUE
 %token PROCEDURE DISPLAY MOVE TO ADD SUBTRACT FROM MULTIPLY BY DIVIDE INTO GIVING
+%token WITH NO ADVANCING
 %token IF ELSE END_IF PERFORM UNTIL END_PERFORM
 %token STOP RUN DOT EQ GT LT GE LE NE
 %token <str> STRING_LITERAL IDENTIFIER PIC_PATTERN DEC_LITERAL
@@ -130,8 +132,8 @@ static void append_struct_init(const char *val_str) {
 %type <str_delim> opt_delimited
 %type <unstr_target> unstring_targets
 %type <call_arg> call_args call_arg
-%type <num> opt_by_mode
 %type <disp_item> display_items display_item
+%type <num> opt_by_mode opt_no_advancing
 
 
 %%
@@ -776,14 +778,13 @@ condition:
     ;
 
 stmt_core:
-    DISPLAY display_items {
-        /* Controleer of het één enkel item is dat naar een SCREEN verwijst */
+    DISPLAY display_items opt_no_advancing {
         if ($2 && $2->next == NULL && !$2->is_literal &&
             $2->var_ref.idx_num == 0 && $2->var_ref.idx_var[0] == '\0' &&
             find_screen($2->var_ref.name) != NULL) {
             $$ = new_display_screen($2->var_ref.name);
         } else {
-            $$ = new_display_list($2, 0);
+            $$ = new_display_list($2, $3);
         }
     }
     | ACCEPT IDENTIFIER {
@@ -1053,6 +1054,12 @@ display_item:
     }
     ;
 
+opt_no_advancing:
+    /* leeg */                { $$ = 0; }
+    | NO ADVANCING            { $$ = 1; }
+    | WITH NO ADVANCING       { $$ = 1; }
+    ;
+
 opt_record_kw: /* leeg */ { $$ = NULL; } | RECORD { $$ = NULL; } ;
 
 start_op:
@@ -1195,6 +1202,7 @@ call_arg:
 %%
 
 void yyerror(const char *s) {
+    parse_failed = 1;
     fprintf(stderr, "Fout op regel %d bij '%s': %s\n", yylineno, yytext, s);
 }
 
@@ -1214,5 +1222,5 @@ int main(int argc, char **argv) {
 
     fclose(yyin);
     fclose(out);
-    return 0;
+    return parse_failed;
 }
