@@ -1172,6 +1172,29 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 break;
             }
 
+            case NODE_PERFORM_TIMES: {
+                char limit_expr[128];
+                if (node->data.perform_times.is_var) {
+                    format_var_ref(node->data.perform_times.count_var.name,
+                                   node->data.perform_times.count_var.idx_var,
+                                   node->data.perform_times.count_var.idx_num, limit_expr);
+                } else {
+                    snprintf(limit_expr, sizeof(limit_expr), "%dLL", node->data.perform_times.count_num);
+                }
+
+                fprintf(out, "for (long long _pt_%d = 0; _pt_%d < %s; _pt_%d++) {\n",
+                        indent, indent, limit_expr, indent);
+                if (node->data.perform_times.para_name[0] != '\0') {
+                    print_indent(out, indent + 1);
+                    fprintf(out, "%s();\n", node->data.perform_times.para_name);
+                } else {
+                    gen_nodes(node->data.perform_times.body, out, indent + 1);
+                }
+                print_indent(out, indent);
+                fprintf(out, "}\n");
+                break;
+            }
+
             case NODE_INSPECT_TALLY: {
                 char tref[128], cref[128], pref[128];
                 format_var_ref(node->data.inspect_tally.target.name,
@@ -1786,5 +1809,25 @@ ASTNode* new_accept_var(VarRef target) {
     ASTNode *n = calloc(1, sizeof(ASTNode));
     n->type = NODE_ACCEPT_VAR;
     n->data.accept_var = target;
+    return n;
+}
+
+ASTNode* new_perform_times_inline(int is_var, int count_num, VarRef count_var, ASTNode *body) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_PERFORM_TIMES;
+    n->data.perform_times.is_var = is_var;
+    n->data.perform_times.count_num = count_num;
+    n->data.perform_times.count_var = count_var;
+    n->data.perform_times.body = body;
+    return n;
+}
+
+ASTNode* new_perform_times_para(const char *para_name, int is_var, int count_num, VarRef count_var) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_PERFORM_TIMES;
+    to_c_name(para_name, n->data.perform_times.para_name);
+    n->data.perform_times.is_var = is_var;
+    n->data.perform_times.count_num = count_num;
+    n->data.perform_times.count_var = count_var;
     return n;
 }

@@ -55,6 +55,7 @@ typedef enum {
     NODE_PERFORM_UNTIL,
     NODE_PERFORM_VARYING,
     NODE_PERFORM_PARA,
+    NODE_PERFORM_TIMES,
     NODE_PARAGRAPH,
     NODE_OPEN_FILE,
     NODE_WRITE_RECORD,
@@ -232,7 +233,7 @@ typedef struct ASTNode {
             char prog_name[64];
             CallArg *args;
         } call_stmt;
-                struct {
+        struct {
             DisplayItem *items;
             int no_advancing;
         } display_list;
@@ -244,6 +245,13 @@ typedef struct ASTNode {
             char *pat_str;
             VarRef pat_var;
         } inspect_tally;
+        struct {
+            int count_num;
+            VarRef count_var;
+            int is_var;
+            char para_name[64];     /* Leeg bij inline block, gevuld bij PERFORM PARA N TIMES */
+            struct ASTNode *body;
+        } perform_times;
         struct {
             VarRef target;
             int mode;           /* 0 = ALL, 1 = LEADING, 2 = FIRST */
@@ -343,5 +351,8 @@ DisplayItem* append_display_item(DisplayItem *list, DisplayItem *item);
 ASTNode* new_display_list(DisplayItem *items, int no_advancing);
 
 ASTNode* new_accept_datetime(VarRef target, int dt_type);
+
+ASTNode* new_perform_times_inline(int is_var, int count_num, VarRef count_var, ASTNode *body);
+ASTNode* new_perform_times_para(const char *para_name, int is_var, int count_num, VarRef count_var);
 
 #endif

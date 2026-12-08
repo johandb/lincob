@@ -8,6 +8,7 @@
            88  NOG-RECORDS     VALUE "N".
 
        01  WS-TELLER           PIC 9(2) VALUE 0.
+       01  WS-AANTAL           PIC 9 value 5. 
 
        PROCEDURE DIVISION.
            PERFORM UNTIL EINDE-BESTAND
@@ -21,4 +22,15 @@
            IF EINDE-BESTAND
                DISPLAY "Lus succesvol gestopt via 88-level!"
            END-IF.
+           
+           PERFORM 3 TIMES
+                   DISPLAY "Hallo wereld!"
+           END-PERFORM.
+           
+           PERFORM TOON-REGEL WS-AANTAL TIMES.
+           
            STOP RUN.
+       
+       TOON-REGEL.
+           DISPLAY "Hello there".
+           

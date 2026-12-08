@@ -1052,6 +1052,22 @@ stmt_core:
         $$ = new_perform_varying($3, $5, NULL, $7, $9, $10);
         free($3);
     }
+    | PERFORM NUMBER TIMES inner_statements END_PERFORM {
+        VarRef empty = {0};
+        $$ = new_perform_times_inline(0, $2, empty, $4);
+    }
+    | PERFORM var_ref TIMES inner_statements END_PERFORM {
+        $$ = new_perform_times_inline(1, 0, $2, $4);
+    }
+    | PERFORM IDENTIFIER NUMBER TIMES {
+        VarRef empty = {0};
+        $$ = new_perform_times_para($2, 0, $3, empty);
+        free($2);
+    }
+    | PERFORM IDENTIFIER var_ref TIMES {
+        $$ = new_perform_times_para($2, 1, 0, $3);
+        free($2);
+    }
 	| CALL STRING_LITERAL {
         $$ = new_call_stmt($2, NULL);
         free($2);
