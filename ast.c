@@ -1786,24 +1786,29 @@ ASTNode* new_display_list(DisplayItem *items, int no_advancing) {
 }
 
 static void gen_init_symbol(Symbol *s, VarRef ref_override, int has_index, FILE *out, int indent) {
+    /* Sla FILLER-velden over: in standaard COBOL laat INITIALIZE deze ongemoeid */
+    if (strncmp(s->cobol_name, "FILLER-", 7) == 0) {
+        return;
+    }
+
     if (s->is_group) {
         Symbol *fields[64];
         int n_fields = get_record_fields(s->cobol_name, fields, 64);
+        int printed = 0;
         for (int i = 0; i < n_fields; i++) {
-            if (i > 0) print_indent(out, indent);
+            if (strncmp(fields[i]->cobol_name, "FILLER-", 7) == 0) {
+                continue;
+            }
+            if (printed > 0) print_indent(out, indent);
             VarRef empty = {0};
             gen_init_symbol(fields[i], empty, 0, out, indent);
+            printed++;
         }
         return;
     }
 
-    /* Volledige array zonder specifieke index: reset alle elementen */
     if (s->occurs > 0 && !has_index) {
-        if (s->type == TYPE_NUM) {
-            fprintf(out, "memset(%s, 0, sizeof(%s));\n", s->c_name, s->c_name);
-        } else {
-            fprintf(out, "memset(%s, 0, sizeof(%s));\n", s->c_name, s->c_name);
-        }
+        fprintf(out, "memset(%s, 0, sizeof(%s));\n", s->c_name, s->c_name);
         return;
     }
 
