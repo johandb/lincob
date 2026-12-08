@@ -124,6 +124,7 @@
 "FOR"               { return FOR; }
 "ALL"               { return ALL; }
 "LEADING"           { return LEADING; }
+"TRAILING"          { return TRAILING; }
 "FIRST"             { return FIRST; }
 "CHARACTERS"        { return CHARACTERS; }
 "SIGN"              { return SIGN; }

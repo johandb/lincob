@@ -68,7 +68,7 @@ static char* next_filler_name(void) {
     Condition *cond;
     Condition simple_cond;
     struct {
-        int sign_leading_separate;
+        int sign_separate;
         int occurs_cnt;
         char *idx_var;
         int has_val;
@@ -109,7 +109,7 @@ static char* next_filler_name(void) {
 %token INSPECT TALLYING REPLACING FOR ALL LEADING FIRST CHARACTERS
 %token IF ELSE END_IF PERFORM UNTIL END_PERFORM SET REDEFINES
 %token STOP RUN DOT EQ GT LT GE LE NE
-%token SIGN SEPARATE
+%token SIGN TRAILING SEPARATE
 %token <str> STRING_LITERAL IDENTIFIER PIC_PATTERN DEC_LITERAL
 %token <num> NUMBER
 %token COMPUTE PLUS MINUS MUL DIV LPAREN RPAREN
@@ -132,7 +132,7 @@ static char* next_filler_name(void) {
 %left PLUS MINUS
 %left MUL DIV
 
-%type <expr> expr
+%type <expr> expr arith_operand
 %type <node> top_statements plain_statements plain_statement paragraphs paragraph inner_statements stmt_core
 %type <cond> condition
 %type <simple_cond> simple_condition
@@ -453,8 +453,9 @@ field_name:
     ;
 
 opt_sign:
-    /* leeg */                         { $$ = 0; }
-    | SIGN opt_is LEADING SEPARATE     { $$ = 1; }
+    /* leeg */                          { $$ = 0; }
+    | SIGN opt_is LEADING SEPARATE      { $$ = 1; }
+    | SIGN opt_is TRAILING SEPARATE     { $$ = 2; }
     ;
 
 sub_fields:
@@ -486,9 +487,9 @@ sub_field:
                 }
             }
             add_symbol($2, TYPE_NUM, int_digits + scale, scale, 0, 0, is_signed, $4);
-            if ($5) {
+            if ($5 > 0) {
                 Symbol *sym = find_symbol($2);
-                if (sym) sym->sign_leading_separate = 1;
+                if (sym) sym->sign_separate = $5;
             }
             fprintf(out, "    long long %s;\n", c_name);
         } else {
@@ -545,7 +546,11 @@ var_clauses:
     }
     | var_clauses SIGN opt_is LEADING SEPARATE {
         $$ = $1;
-        $$.sign_leading_separate = 1;
+        $$.sign_separate = 1;
+    }
+    | var_clauses SIGN opt_is TRAILING SEPARATE {
+        $$ = $1;
+        $$.sign_separate = 2;
     }
     | var_clauses OCCURS NUMBER TIMES {
         $$ = $1;
@@ -625,9 +630,9 @@ var_decl:
             }
 
             add_symbol($2, TYPE_NUM, int_digits + scale, scale, is_edited, has_dot, is_signed, $5);
-            if ($6.sign_leading_separate) {
+            if ($6.sign_separate > 0) {
                 Symbol *sym = find_symbol($2);
-                if (sym) sym->sign_leading_separate = 1;
+                if (sym) sym->sign_separate = $6.sign_separate;
             }
 
             long long init_v = 0;
@@ -1071,41 +1076,86 @@ stmt_core:
         }
         $$ = new_move_num($4, 0);
     }
-    | ADD NUMBER TO IDENTIFIER {
-        Symbol *s = find_symbol($4);
+    | ADD arith_operand TO var_ref {
+        Symbol *s = find_symbol($4.name);
         if (!s || s->type != TYPE_NUM) {
-            fprintf(stderr, "Fout op regel %d: Kan niet optellen bij '%s'\n", yylineno, $4);
+            fprintf(stderr, "Fout op regel %d: Kan niet optellen bij '%s'\n", yylineno, $4.name);
             exit(1);
         }
-        $$ = new_add_num($4, $2);
-        free($4);
+        VarRef empty = {0};
+        $$ = new_add_stmt($2, $4, 0, empty);
     }
-    | SUBTRACT NUMBER FROM IDENTIFIER {
-        Symbol *s = find_symbol($4);
-        if (!s || s->type != TYPE_NUM) {
-            fprintf(stderr, "Fout op regel %d: Kan niet aftrekken van '%s'\n", yylineno, $4);
+    | ADD arith_operand TO var_ref GIVING var_ref {
+        Symbol *s1 = find_symbol($4.name);
+        Symbol *s2 = find_symbol($6.name);
+        if (!s1 || s1->type != TYPE_NUM || !s2 || s2->type != TYPE_NUM) {
+            fprintf(stderr, "Fout op regel %d: Ongeldige numerieke variabele in ADD ... GIVING\n", yylineno);
             exit(1);
         }
-        $$ = new_sub_num($4, $2);
-        free($4);
+        $$ = new_add_stmt($2, $4, 1, $6);
     }
-    | MULTIPLY IDENTIFIER BY NUMBER {
-        Symbol *s = find_symbol($2);
+    | SUBTRACT arith_operand FROM var_ref {
+        Symbol *s = find_symbol($4.name);
         if (!s || s->type != TYPE_NUM) {
-            fprintf(stderr, "Fout op regel %d: Kan '%s' niet vermenigvuldigen\n", yylineno, $2);
+            fprintf(stderr, "Fout op regel %d: Kan niet aftrekken van '%s'\n", yylineno, $4.name);
             exit(1);
         }
-        $$ = new_mul_num($2, $4);
-        free($2);
+        VarRef empty = {0};
+        $$ = new_sub_stmt($2, $4, 0, empty);
     }
-    | DIVIDE NUMBER INTO IDENTIFIER {
-        Symbol *s = find_symbol($4);
-        if (!s || s->type != TYPE_NUM) {
-            fprintf(stderr, "Fout op regel %d: Kan '%s' niet delen\n", yylineno, $4);
+    | SUBTRACT arith_operand FROM var_ref GIVING var_ref {
+        Symbol *s1 = find_symbol($4.name);
+        Symbol *s2 = find_symbol($6.name);
+        if (!s1 || s1->type != TYPE_NUM || !s2 || s2->type != TYPE_NUM) {
+            fprintf(stderr, "Fout op regel %d: Ongeldige numerieke variabele in SUBTRACT ... GIVING\n", yylineno);
             exit(1);
         }
-        $$ = new_div_num($4, $2);
-        free($4);
+        $$ = new_sub_stmt($2, $4, 1, $6);
+    }
+    | MULTIPLY var_ref BY arith_operand {
+        Symbol *s = find_symbol($2.name);
+        if (!s || s->type != TYPE_NUM) {
+            fprintf(stderr, "Fout op regel %d: Kan '%s' niet vermenigvuldigen\n", yylineno, $2.name);
+            exit(1);
+        }
+        VarRef empty = {0};
+        $$ = new_mul_stmt($4, $2, 0, empty);
+    }
+    | MULTIPLY var_ref BY arith_operand GIVING var_ref {
+        Symbol *s1 = find_symbol($2.name);
+        Symbol *s2 = find_symbol($6.name);
+        if (!s1 || s1->type != TYPE_NUM || !s2 || s2->type != TYPE_NUM) {
+            fprintf(stderr, "Fout op regel %d: Ongeldige numerieke variabele in MULTIPLY ... GIVING\n", yylineno);
+            exit(1);
+        }
+        $$ = new_mul_stmt($4, $2, 1, $6);
+    }
+    | DIVIDE arith_operand INTO var_ref {
+        Symbol *s = find_symbol($4.name);
+        if (!s || s->type != TYPE_NUM) {
+            fprintf(stderr, "Fout op regel %d: Kan '%s' niet delen\n", yylineno, $4.name);
+            exit(1);
+        }
+        VarRef empty = {0};
+        $$ = new_div_stmt($2, $4, 0, empty);
+    }
+    | DIVIDE arith_operand INTO var_ref GIVING var_ref {
+        Symbol *s1 = find_symbol($4.name);
+        Symbol *s2 = find_symbol($6.name);
+        if (!s1 || s1->type != TYPE_NUM || !s2 || s2->type != TYPE_NUM) {
+            fprintf(stderr, "Fout op regel %d: Ongeldige numerieke variabele in DIVIDE ... GIVING\n", yylineno);
+            exit(1);
+        }
+        $$ = new_div_stmt($2, $4, 1, $6);
+    }
+    | DIVIDE var_ref BY arith_operand GIVING var_ref {
+        Symbol *s1 = find_symbol($2.name);
+        Symbol *s2 = find_symbol($6.name);
+        if (!s1 || s1->type != TYPE_NUM || !s2 || s2->type != TYPE_NUM) {
+            fprintf(stderr, "Fout op regel %d: Ongeldige numerieke variabele in DIVIDE ... BY ... GIVING\n", yylineno);
+            exit(1);
+        }
+        $$ = new_div_stmt($4, $2, 1, $6);
     }
     | IF condition inner_statements END_IF {
         $$ = new_if($2, $3, NULL);
@@ -1312,6 +1362,23 @@ stmt_core:
     | SEARCH IDENTIFIER opt_search_at_end search_whens END_SEARCH {
         $$ = new_search($2, $3, $4);
         free($2);
+    }
+    ;
+
+arith_operand:
+    NUMBER {
+        $$ = new_expr_num($1);
+    }
+    | DEC_LITERAL {
+        $$ = new_expr_dec($1);
+    }
+    | var_ref {
+        Symbol *s = find_symbol($1.name);
+        if (!s || s->type != TYPE_NUM) {
+            fprintf(stderr, "Fout op regel %d: Variabele '%s' is niet gedeclareerd of geen getal\n", yylineno, $1.name);
+            exit(1);
+        }
+        $$ = new_expr_var($1);
     }
     ;
 

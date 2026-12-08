@@ -48,7 +48,7 @@ void add_symbol(const char *name, VarType type, int len, int scale, int is_edite
     symtab[sym_count].is_edited = is_edited;
     symtab[sym_count].has_dot = has_dot;
     symtab[sym_count].is_signed = is_signed;
-    symtab[sym_count].sign_leading_separate = 0;
+    symtab[sym_count].sign_separate = 0;
     symtab[sym_count].occurs = 0;
     symtab[sym_count].is_linkage = 0;
 

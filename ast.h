@@ -48,6 +48,10 @@ typedef enum {
     NODE_SUB_NUM,
     NODE_MUL_NUM,
     NODE_DIV_NUM,
+    NODE_ADD_STMT,
+    NODE_SUB_STMT,
+    NODE_MUL_STMT,
+    NODE_DIV_STMT,
     NODE_COMPUTE,
     NODE_IF,
     NODE_INITIALIZE,
@@ -72,7 +76,7 @@ typedef enum {
     NODE_UNSTRING,
     NODE_INSPECT_TALLY,
     NODE_INSPECT_REPLACE,    
-	NODE_CALL,
+    NODE_CALL,
     NODE_EXIT_PROGRAM,
     NODE_ACCEPT_DATETIME,
     NODE_SEARCH,
@@ -166,6 +170,12 @@ typedef struct ASTNode {
         struct { VarRef target; char *dec_str; } move_dec;
         struct { VarRef src; VarRef dest; } move_var;
         struct { char var_name[64]; int num; } add_num;
+        struct {
+            struct ExprNode *val_expr;
+            VarRef target;
+            int has_giving;
+            VarRef giving_target;
+        } arith_stmt;
         struct {
             VarRef target;
             struct ExprNode *expr;
@@ -302,10 +312,16 @@ ASTNode* new_move_num(VarRef target, int num);
 ASTNode* new_move_str(VarRef target, char *str);
 ASTNode* new_move_dec(VarRef target, char *dec_str);
 ASTNode* new_move_var(VarRef src, VarRef dest);
+
 ASTNode* new_add_num(const char *var_name, int num);
 ASTNode* new_sub_num(const char *var_name, int num);
 ASTNode* new_mul_num(const char *var_name, int num);
 ASTNode* new_div_num(const char *var_name, int num);
+ASTNode* new_add_stmt(ExprNode *val_expr, VarRef target, int has_giving, VarRef giving_target);
+ASTNode* new_sub_stmt(ExprNode *val_expr, VarRef target, int has_giving, VarRef giving_target);
+ASTNode* new_mul_stmt(ExprNode *val_expr, VarRef target, int has_giving, VarRef giving_target);
+ASTNode* new_div_stmt(ExprNode *val_expr, VarRef target, int has_giving, VarRef giving_target);
+
 ASTNode* new_compute(VarRef target, ExprNode *expr);
 ASTNode* new_if(Condition *cond, ASTNode *then_b, ASTNode *else_b);
 ASTNode* new_perform_until(Condition *cond, ASTNode *body);

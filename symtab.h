@@ -20,7 +20,7 @@ typedef struct {
     char parent_record[64];    /* Leeg voor normale vars, naam van 01-record voor 05-velden */
     int is_group;              /* 1 als het een 01-groepsrecord is, anders 0 */
     int is_signed;             /* 1 als PIC begint met S (bijv. S9(4)V99), anders 0 */
-    int sign_leading_separate; /* 1 bij SIGN IS LEADING SEPARATE, anders 0 */
+    int sign_separate;         /* 0 = geen, 1 = LEADING SEPARATE, 2 = TRAILING SEPARATE */
     int occurs;                /* 0 = gewone variabele, > 0 = array grootte */
     int is_linkage;            /* 1 als variabele uit LINKAGE SECTION komt */
     char redefines_var[64];    /* Naam van de variabele die herdefinieerd wordt (of leeg) */
