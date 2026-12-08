@@ -330,6 +330,7 @@ ASTNode* new_inspect_replace(VarRef target, int mode, int from_is_lit, char *fro
 ASTNode* new_initialize(VarRef target);
 
 void set_program_name(const char *name);
+
 CallArg* new_call_arg_var(VarRef ref, int by_content);
 CallArg* new_call_arg_lit(int is_num, int num, char *str);
 CallArg* append_call_arg(CallArg *list, CallArg *arg);

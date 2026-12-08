@@ -40,6 +40,14 @@ typedef struct {
     int item_count;
 } ScreenEntry;
 
+typedef struct {
+    char cond_name[64];
+    char parent_var[64];
+    int is_num;             /* 1 = getal, 0 = string */
+    int num_val;
+    char str_val[128];      /* Inclusief aanhalingstekens, bijv. "\"J\"" */
+} Cond88Entry;
+
 void add_file(const char *file_name, const char *filename_str);
 void set_file_record(const char *file_name, const char *record_var);
 FileEntry* find_file(const char *file_name);
@@ -66,5 +74,9 @@ void set_symbol_linkage(const char *name);
 void add_proc_using(const char *var_name);
 int get_proc_using_count(void);
 Symbol* get_proc_using_symbol(int idx);
+
+void add_cond88(const char *cond_name, const char *parent_var, int is_num, int num_val, const char *str_val);
+Cond88Entry* find_cond88(const char *cond_name);
+
 
 #endif

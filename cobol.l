@@ -102,9 +102,13 @@
 "TRUE"              { return TRUE_KW; }
 "END-EVALUATE"      { return END_EVALUATE; }
 
+"FILLER"            { return FILLER; }
+
 "OCCURS"            { return OCCURS; }
 "TIMES"             { return TIMES; }
 "VARYING"           { return VARYING; }
+
+"SET"               { return SET; }
 
 "DATE"              { return DATE_KW; }
 "YYYYMMDD"          { return YYYYMMDD_KW; }

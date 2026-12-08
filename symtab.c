@@ -16,6 +16,9 @@ static int screen_count = 0;
 static char proc_using_vars[32][64];
 static int proc_using_count = 0;
 
+static Cond88Entry cond88tab[128];
+static int cond88_count = 0;
+
 void to_c_name(const char *src, char *dest) {
     int i;
     for (i = 0; src[i] != '\0' && i < 63; i++) {
@@ -250,4 +253,35 @@ int get_proc_using_count(void) { return proc_using_count; }
 
 Symbol* get_proc_using_symbol(int idx) {
     return find_symbol(proc_using_vars[idx]);
+}
+
+void add_cond88(const char *cond_name, const char *parent_var, int is_num, int num_val, const char *str_val) {
+    if (cond88_count >= 128) {
+        fprintf(stderr, "Fout: Te veel 88-level conditienamen\n");
+        exit(1);
+    }
+    strncpy(cond88tab[cond88_count].cond_name, cond_name, 63);
+    cond88tab[cond88_count].cond_name[63] = '\0';
+
+    strncpy(cond88tab[cond88_count].parent_var, parent_var, 63);
+    cond88tab[cond88_count].parent_var[63] = '\0';
+
+    cond88tab[cond88_count].is_num = is_num;
+    cond88tab[cond88_count].num_val = num_val;
+    if (str_val) {
+        strncpy(cond88tab[cond88_count].str_val, str_val, 127);
+        cond88tab[cond88_count].str_val[127] = '\0';
+    } else {
+        cond88tab[cond88_count].str_val[0] = '\0';
+    }
+    cond88_count++;
+}
+
+Cond88Entry* find_cond88(const char *cond_name) {
+    for (int i = 0; i < cond88_count; i++) {
+        if (strcasecmp(cond88tab[i].cond_name, cond_name) == 0) {
+            return &cond88tab[i];
+        }
+    }
+    return NULL;
 }

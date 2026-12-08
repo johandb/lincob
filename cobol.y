@@ -21,6 +21,7 @@ char current_01_record[64] = "";
 char struct_init_buf[2048] = "";
 int struct_init_count = 0;
 int parse_failed = 0;
+char last_declared_var[64] = "";
 
 ScreenEntry *current_screen = NULL;
 
@@ -46,6 +47,15 @@ static void append_struct_init(const char *val_str) {
     strncat(struct_init_buf, val_str, sizeof(struct_init_buf) - strlen(struct_init_buf) - 1);
     struct_init_count++;
 }
+
+static int filler_counter = 0;
+
+static char* next_filler_name(void) {
+    char buf[32];
+    snprintf(buf, sizeof(buf), "FILLER-%d", ++filler_counter);
+    return strdup(buf);
+}
+
 %}
 
 %define parse.error verbose
@@ -92,9 +102,9 @@ static void append_struct_init(const char *val_str) {
 %token FILE_KW FD OPEN OUTPUT EXTEND INPUT READ WRITE CLOSE AT END_KW NOT END_READ
 %token IDENTIFICATION DIVISION PROGRAM_ID DATA WORKING_STORAGE SECTION PIC VALUE
 %token PROCEDURE DISPLAY MOVE TO ADD SUBTRACT FROM MULTIPLY BY DIVIDE INTO GIVING
-%token WITH NO ADVANCING INITIALIZE
+%token WITH NO ADVANCING INITIALIZE FILLER
 %token INSPECT TALLYING REPLACING FOR ALL LEADING FIRST CHARACTERS
-%token IF ELSE END_IF PERFORM UNTIL END_PERFORM
+%token IF ELSE END_IF PERFORM UNTIL END_PERFORM SET
 %token STOP RUN DOT EQ GT LT GE LE NE
 %token <str> STRING_LITERAL IDENTIFIER PIC_PATTERN DEC_LITERAL
 %token <num> NUMBER
@@ -125,7 +135,7 @@ static void append_struct_init(const char *val_str) {
 %type <init_val> opt_value
 %type <file_opts> file_clauses
 %type <num> opt_access_mode start_op
-%type <str> opt_record_kw
+%type <str> opt_record_kw field_name
 %type <when_branch> when_clauses when_clause when_true_clauses when_true_clause
 %type <scr_colors> opt_colors
 %type <occurs_cnt> opt_occurs
@@ -431,13 +441,18 @@ fd_entry:
     }
     ;
 
+field_name:
+    IDENTIFIER  { $$ = $1; }
+    | FILLER    { $$ = next_filler_name(); }
+    ;
+
 sub_fields:
     sub_field
     | sub_fields sub_field
     ;
 
 sub_field:
-    NUMBER IDENTIFIER PIC PIC_PATTERN DOT {
+    NUMBER field_name PIC PIC_PATTERN DOT {
         int is_signed = (toupper((unsigned char)$4[0]) == 'S');
         const char *pat = is_signed ? $4 + 1 : $4;
         char pic_type = toupper((unsigned char)pat[0]);
@@ -467,9 +482,11 @@ sub_field:
             fprintf(out, "    char %s[%d];\n", c_name, len + 1);
         }
         set_symbol_parent($2, current_01_record);
+        strncpy(last_declared_var, $2, 63);
+        last_declared_var[63] = '\0';
         free($2); free($4);
     }
-    | NUMBER IDENTIFIER PIC NUMBER DOT {
+    | NUMBER field_name PIC NUMBER DOT {
         char pic_buf[32];
         snprintf(pic_buf, sizeof(pic_buf), "%d", $4);
         int len = (int)strlen(pic_buf);
@@ -478,6 +495,8 @@ sub_field:
         add_symbol($2, TYPE_NUM, len, 0, 0, 0, 0, pic_buf);
         fprintf(out, "    long long %s;\n", c_name);
         set_symbol_parent($2, current_01_record);
+        strncpy(last_declared_var, $2, 63);
+        last_declared_var[63] = '\0';
         free($2);
     }
     ;
@@ -522,7 +541,7 @@ opt_value:
     ;
 
 var_decl:
-    NUMBER IDENTIFIER DOT {
+    NUMBER field_name DOT {
         flush_current_01_record();
         add_symbol($2, TYPE_STR, 0, 0, 0, 0, 0, "");
         strncpy(current_01_record, $2, 63);
@@ -530,7 +549,7 @@ var_decl:
         fprintf(out, "struct {\n");
         free($2);
     }
-    | NUMBER IDENTIFIER PIC PIC_PATTERN opt_occurs opt_value DOT {
+    | NUMBER field_name PIC PIC_PATTERN opt_occurs opt_value DOT {
         if ($1 == 1) flush_current_01_record();
 
         int in_group = (current_01_record[0] != '\0');
@@ -620,10 +639,12 @@ var_decl:
         if (in_group) {
             set_symbol_parent($2, current_01_record);
         }
+        strncpy(last_declared_var, $2, 63);
+        last_declared_var[63] = '\0';
         free($2);
         free($4);
     }
-    | NUMBER IDENTIFIER PIC NUMBER opt_value DOT {
+    | NUMBER field_name PIC NUMBER opt_value DOT {
         if ($1 == 1) flush_current_01_record();
 
         int in_group = (current_01_record[0] != '\0');
@@ -645,8 +666,43 @@ var_decl:
         } else {
             fprintf(out, "long long %s = %lldLL;\n", c_name, init_v);
         }
+        strncpy(last_declared_var, $2, 63);
+        last_declared_var[63] = '\0';
         free($2);
     }
+    | NUMBER IDENTIFIER VALUE NUMBER DOT {
+        if ($1 != 88 || last_declared_var[0] == '\0') {
+            fprintf(stderr, "Fout op regel %d: Ongeldige 88-level declaratie '%s'\n", yylineno, $2);
+            exit(1);
+        }
+        add_cond88($2, last_declared_var, 1, $4, NULL);
+        free($2);
+    }
+    | NUMBER IDENTIFIER VALUE STRING_LITERAL DOT {
+        if ($1 != 88 || last_declared_var[0] == '\0') {
+            fprintf(stderr, "Fout op regel %d: Ongeldige 88-level declaratie '%s'\n", yylineno, $2);
+            exit(1);
+        }
+        add_cond88($2, last_declared_var, 0, 0, $4);
+        free($2); free($4);
+    }
+    | NUMBER IDENTIFIER VALUE SPACES_KW DOT {
+        if ($1 != 88 || last_declared_var[0] == '\0') {
+            fprintf(stderr, "Fout op regel %d: Ongeldige 88-level declaratie '%s'\n", yylineno, $2);
+            exit(1);
+        }
+        add_cond88($2, last_declared_var, 0, 0, "\"\"");
+        free($2);
+    }
+    | NUMBER IDENTIFIER VALUE ZEROS_KW DOT {
+        if ($1 != 88 || last_declared_var[0] == '\0') {
+            fprintf(stderr, "Fout op regel %d: Ongeldige 88-level declaratie '%s'\n", yylineno, $2);
+            exit(1);
+        }
+        add_cond88($2, last_declared_var, 1, 0, NULL);
+        free($2);
+    }
+
     ;
 
 var_ref:
@@ -766,6 +822,40 @@ simple_condition:
         $$.right_type = OP_VAR;
         $$.right_ref = $3;
     }
+    | var_ref {
+        Cond88Entry *c88 = find_cond88($1.name);
+        if (!c88) {
+            fprintf(stderr, "Fout op regel %d: '%s' is geen geldige 88-level conditienaam\n", yylineno, $1.name);
+            exit(1);
+        }
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = make_var_ref(c88->parent_var, $1.idx_var, $1.idx_num);
+        strcpy($$.op, "==");
+        if (c88->is_num) {
+            $$.right_type = OP_NUM;
+            $$.right_num = c88->num_val;
+        } else {
+            $$.right_type = OP_STR;
+            $$.right_str = strdup(c88->str_val);
+        }
+    }
+    | NOT var_ref {
+        Cond88Entry *c88 = find_cond88($2.name);
+        if (!c88) {
+            fprintf(stderr, "Fout op regel %d: '%s' is geen geldige 88-level conditienaam\n", yylineno, $2.name);
+            exit(1);
+        }
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = make_var_ref(c88->parent_var, $2.idx_var, $2.idx_num);
+        strcpy($$.op, "!=");
+        if (c88->is_num) {
+            $$.right_type = OP_NUM;
+            $$.right_num = c88->num_val;
+        } else {
+            $$.right_type = OP_STR;
+            $$.right_str = strdup(c88->str_val);
+        }
+    }
     ;
 
 condition:
@@ -791,6 +881,19 @@ stmt_core:
             $$ = new_display_screen($2->var_ref.name);
         } else {
             $$ = new_display_list($2, $3);
+        }
+    }
+    | SET var_ref TO TRUE_KW {
+        Cond88Entry *c88 = find_cond88($2.name);
+        if (!c88) {
+            fprintf(stderr, "Fout op regel %d: Onbekende 88-level conditienaam '%s' bij SET\n", yylineno, $2.name);
+            exit(1);
+        }
+        VarRef target = make_var_ref(c88->parent_var, $2.idx_var, $2.idx_num);
+        if (c88->is_num) {
+            $$ = new_move_num(target, c88->num_val);
+        } else {
+            $$ = new_move_str(target, strdup(c88->str_val));
         }
     }
     | INITIALIZE var_ref {

@@ -6,6 +6,7 @@
 static void gen_condition(Condition *cond, FILE *out);
 static void gen_nodes(ASTNode *node, FILE *out, int indent);
 static void gen_init_symbol(Symbol *s, VarRef ref_override, int has_index, FILE *out, int indent);
+static void gen_display_symbol(Symbol *s, VarRef ref_override, int has_index, FILE *out, int indent);
 
 static char program_c_name[64] = "cobol_program";
 
@@ -439,6 +440,50 @@ static int get_expr_max_scale(ExprNode *e) {
     return 0;
 }
 
+static void gen_display_symbol(Symbol *s, VarRef ref_override, int has_index, FILE *out, int indent) {
+    if (s->is_group) {
+        Symbol *fields[64];
+        int n_fields = get_record_fields(s->cobol_name, fields, 64);
+        for (int i = 0; i < n_fields; i++) {
+            if (i > 0) print_indent(out, indent);
+            VarRef empty = {0};
+            gen_display_symbol(fields[i], empty, 0, out, indent);
+        }
+        return;
+    }
+
+    char ref[128];
+    if (has_index) {
+        format_var_ref(ref_override.name, ref_override.idx_var, ref_override.idx_num, ref);
+    } else {
+        format_var_ref(s->cobol_name, NULL, 0, ref);
+    }
+
+    if (s->type == TYPE_NUM) {
+        if (s->is_edited) {
+            int int_width = s->length - s->scale;
+            if (int_width < 1) int_width = 1;
+            if (s->scale > 0) {
+                long long div = pow10_int(s->scale);
+                fprintf(out, "printf(\"%%*lld.%%0%dlld\", %d, %s / %lldLL, llabs(%s %% %lldLL));\n",
+                        s->scale, int_width, ref, div, ref, div);
+            } else {
+                fprintf(out, "printf(\"%%*lld\", %d, %s);\n", int_width, ref);
+            }
+        } else {
+            if (s->scale > 0) {
+                long long div = pow10_int(s->scale);
+                fprintf(out, "printf(\"%%s%%lld.%%0%dlld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL), llabs(%s %% %lldLL));\n",
+                        s->scale, ref, ref, div, ref, div);
+            } else {
+                fprintf(out, "printf(\"%%0%dlld\", %s);\n", s->length, ref);
+            }
+        }
+    } else {
+        fprintf(out, "printf(\"%%s\", %s);\n", ref);
+    }
+}
+
 static void gen_expr(ExprNode *e, FILE *out, int target_scale) {
     if (!e) return;
     switch (e->type) {
@@ -507,32 +552,8 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                             fprintf(stderr, "Fout: Onbekende variabele '%s'\n", it->var_ref.name);
                             exit(1);
                         }
-                        char ref[128];
-                        format_var_ref(it->var_ref.name, it->var_ref.idx_var, it->var_ref.idx_num, ref);
-
-                        if (s->type == TYPE_NUM) {
-                            if (s->is_edited) {
-                                int int_width = s->length - s->scale;
-                                if (int_width < 1) int_width = 1;
-                                if (s->scale > 0) {
-                                    long long div = pow10_int(s->scale);
-                                    fprintf(out, "printf(\"%%*lld.%%0%dlld\", %d, %s / %lldLL, llabs(%s %% %lldLL));\n",
-                                            s->scale, int_width, ref, div, ref, div);
-                                } else {
-                                    fprintf(out, "printf(\"%%*lld\", %d, %s);\n", int_width, ref);
-                                }
-                            } else {
-                                if (s->scale > 0) {
-                                    long long div = pow10_int(s->scale);
-                                    fprintf(out, "printf(\"%%s%%lld.%%0%dlld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL), llabs(%s %% %lldLL));\n",
-                                            s->scale, ref, ref, div, ref, div);
-                                } else {
-                                    fprintf(out, "printf(\"%%0%dlld\", %s);\n", s->length, ref);
-                                }
-                            }
-                        } else {
-                            fprintf(out, "printf(\"%%s\", %s);\n", ref);
-                        }
+                        int has_idx = (it->var_ref.idx_num > 0 || it->var_ref.idx_var[0] != '\0');
+                        gen_display_symbol(s, it->var_ref, has_idx, out, indent);
                     }
                 }
                 if (!node->data.display_list.no_advancing) {
