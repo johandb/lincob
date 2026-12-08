@@ -13,18 +13,19 @@ typedef struct {
     char c_name[64];
     VarType type;
     int length;
-    int scale;              /* Aantal cijfers achter V of . */
-    int is_edited;          /* 1 als het een Z-veld is, anders 0 */
-    int has_dot;            /* 1 als er een echte '.' in het PIC-patroon staat */
-    char pic_pattern[64];   /* Het originele PIC-patroon (bijv. "Z(4)9.99") */
-    char parent_record[64]; /* Leeg voor normale vars, naam van 01-record voor 05-velden */
-    int is_group;           /* 1 als het een 01-groepsrecord is, anders 0 */
-    int is_signed;          /* 1 als PIC begint met S (bijv. S9(4)V99), anders 0 */
-    int occurs;             /* 0 = gewone variabele, > 0 = array grootte */
-	int is_linkage;         /* Nieuw: 1 als variabele uit LINKAGE SECTION komt */
-    char redefines_var[64]; /* Naam van de variabele die herdefinieerd wordt (of leeg) */
-    int redefines_offset;   /* Byte-offset binnen de hoofdvariabele */
-    char index_var[64];     /* Naam van INDEXED BY variabele (of leeg) */
+    int scale;                 /* Aantal cijfers achter V of . */
+    int is_edited;             /* 1 als het een Z-veld is, anders 0 */
+    int has_dot;               /* 1 als er een echte '.' in het PIC-patroon staat */
+    char pic_pattern[64];      /* Het originele PIC-patroon (bijv. "Z(4)9.99") */
+    char parent_record[64];    /* Leeg voor normale vars, naam van 01-record voor 05-velden */
+    int is_group;              /* 1 als het een 01-groepsrecord is, anders 0 */
+    int is_signed;             /* 1 als PIC begint met S (bijv. S9(4)V99), anders 0 */
+    int sign_leading_separate; /* 1 bij SIGN IS LEADING SEPARATE, anders 0 */
+    int occurs;                /* 0 = gewone variabele, > 0 = array grootte */
+    int is_linkage;            /* 1 als variabele uit LINKAGE SECTION komt */
+    char redefines_var[64];    /* Naam van de variabele die herdefinieerd wordt (of leeg) */
+    int redefines_offset;      /* Byte-offset binnen de hoofdvariabele */
+    char index_var[64];        /* Naam van INDEXED BY variabele (of leeg) */
 } Symbol;
 
 typedef struct {

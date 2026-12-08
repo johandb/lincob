@@ -17,8 +17,9 @@
            05  KLANT-POSTCODE      PIC X(06).
            05  KLANT-PLAATS        PIC X(20).
            05  KLANT-GEB-DATUM     PIC 9(08).
-           05  KLANT-SALDO         PIC S9(07)V99.
-           05  KLANT-STATUS        PIC X(02).
+           05  KLANT-SALDO         PIC S9(07)V99
+                                   SIGN IS LEADING SEPARATE. 
+           05  KLANT-STATUS        PIC X(01).
 
        WORKING-STORAGE SECTION.
        01  WS-EOF                  PIC X(01) VALUE "N".

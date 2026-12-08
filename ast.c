@@ -923,8 +923,13 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     for (int i = 0; i < n_fields; i++) {
                         print_indent(out, indent);
                         if (fields[i]->type == TYPE_NUM) {
-                            fprintf(out, "fprintf(%s, \"%%0%dlld\", %s);\n",
-                                    f->c_fp_name, fields[i]->length, fields[i]->c_name);
+                            if (fields[i]->sign_leading_separate) {
+                                fprintf(out, "fprintf(%s, \"%%c%%0%dlld\", (%s < 0 ? '-' : '+'), llabs(%s));\n",
+                                        f->c_fp_name, fields[i]->length, fields[i]->c_name, fields[i]->c_name);
+                            } else {
+                                fprintf(out, "fprintf(%s, \"%%0%dlld\", %s);\n",
+                                        f->c_fp_name, fields[i]->length, fields[i]->c_name);
+                            }
                         } else {
                             fprintf(out, "fprintf(%s, \"%%-%ds\", %s);\n",
                                     f->c_fp_name, fields[i]->length, fields[i]->c_name);
@@ -988,7 +993,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     int n_fields = get_record_fields(rec->cobol_name, fields, 64);
                     int offset = 0;
                     for (int i = 0; i < n_fields; i++) {
-                        int flen = fields[i]->length;
+                        int flen = fields[i]->length + fields[i]->sign_leading_separate;
                         print_indent(out, indent + 2);
                         fprintf(out, "{\n");
                         print_indent(out, indent + 3);

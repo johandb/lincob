@@ -126,6 +126,9 @@
 "LEADING"           { return LEADING; }
 "FIRST"             { return FIRST; }
 "CHARACTERS"        { return CHARACTERS; }
+"SIGN"              { return SIGN; }
+"SEPARATE"          { return SEPARATE; }
+"CHARACTER"         { /* Optioneel in SIGN IS LEADING SEPARATE CHARACTER */ }
 
 "LINKAGE"           { return LINKAGE; }
 "CALL"              { return CALL; }
