@@ -114,7 +114,7 @@ Compile a COBOL program into a Linux executable:
 
 | File | Description |
 | :--- | :--- |
-| `preprocessor.c` | Handles fixed-format columns, comment lines, and `COPY ... REPLACING`. |
+| `preproc.c` | Handles fixed-format columns, comment lines, and `COPY ... REPLACING`. |
 | `cobol.l` | Flex lexer for COBOL-85 keywords, literals, and `PIC` patterns. |
 | `cobol.y` | Bison parser and grammar rules. |
 | `ast.h` / `ast.c` | Abstract Syntax Tree and C code generator. |
