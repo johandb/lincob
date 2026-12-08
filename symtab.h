@@ -24,7 +24,7 @@ typedef struct {
 	int is_linkage;         /* Nieuw: 1 als variabele uit LINKAGE SECTION komt */
     char redefines_var[64]; /* Naam van de variabele die herdefinieerd wordt (of leeg) */
     int redefines_offset;   /* Byte-offset binnen de hoofdvariabele */
-
+    char index_var[64];     /* Naam van INDEXED BY variabele (of leeg) */
 } Symbol;
 
 typedef struct {
@@ -86,5 +86,7 @@ Cond88Entry* find_cond88(const char *cond_name);
 void set_symbol_redefines(const char *name, const char *target_name);
 const char* get_redefine_root(const char *name);
 int get_redefine_group(const char *root_name, char *out_group_name, size_t max_len);
+
+void set_symbol_index_var(const char *name, const char *idx_name);
 
 #endif

@@ -26,6 +26,6 @@ clean:
 	rm -f $(TARGET) $(OBJS) cobol_screen.o cobol.tab.c cobol.tab.h lex.yy.c output.c testhello \
 	testdec testklant testsign testread uitvoer.txt testall testindex testindexall testsubprog \
 	testform testoccurs teststring testoverzicht testcopy testinspect testdate testaccept \
-	testfilestatus testmainprog testfiller testlevel88 testredefines
+	testfilestatus testmainprog testfiller testlevel88 testredefines testsearch
 
 .PHONY: all test clean

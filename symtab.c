@@ -318,3 +318,11 @@ int get_redefine_group(const char *root_name, char *out_group_name, size_t max_l
     return 0;
 }
 
+void set_symbol_index_var(const char *name, const char *idx_name) {
+    Symbol *s = find_symbol(name);
+    if (s && idx_name) {
+        strncpy(s->index_var, idx_name, 63);
+        s->index_var[63] = '\0';
+    }
+}
+

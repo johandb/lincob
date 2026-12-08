@@ -75,6 +75,7 @@ typedef enum {
 	NODE_CALL,
     NODE_EXIT_PROGRAM,
     NODE_ACCEPT_DATETIME,
+    NODE_SEARCH,
 } NodeType;
 
 /* 4. Voorwaarden voor IF, PERFORM UNTIL en EVALUATE */
@@ -266,7 +267,11 @@ typedef struct ASTNode {
             VarRef target;
             int dt_type;    /* 1 = DATE (YYMMDD), 2 = DATE YYYYMMDD, 3 = TIME (HHMMSScc), 4 = DAY-OF-WEEK */
         } accept_dt;
-
+        struct {
+            char table_name[64];
+            struct ASTNode *at_end_branch;
+            WhenBranch *when_branches;
+        } search_stmt;
     } data;
 } ASTNode;
 
@@ -354,5 +359,7 @@ ASTNode* new_accept_datetime(VarRef target, int dt_type);
 
 ASTNode* new_perform_times_inline(int is_var, int count_num, VarRef count_var, ASTNode *body);
 ASTNode* new_perform_times_para(const char *para_name, int is_var, int count_num, VarRef count_var);
+
+ASTNode* new_search(const char *table_name, ASTNode *at_end_b, WhenBranch *when_branches);
 
 #endif

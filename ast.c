@@ -1441,6 +1441,58 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 break;
             }
 
+            case NODE_SEARCH: {
+                Symbol *tbl = find_symbol(node->data.search_stmt.table_name);
+                if (!tbl || tbl->occurs <= 0 || tbl->index_var[0] == '\0') {
+                    fprintf(stderr, "Fout: '%s' is geen geïndexeerde tabel (OCCURS ... INDEXED BY)\n",
+                            node->data.search_stmt.table_name);
+                    exit(1);
+                }
+                Symbol *idx = find_symbol(tbl->index_var);
+                if (!idx) {
+                    fprintf(stderr, "Fout: Onbekende index '%s' bij SEARCH\n", tbl->index_var);
+                    exit(1);
+                }
+
+                fprintf(out, "{\n");
+                print_indent(out, indent + 1);
+                fprintf(out, "int _found_%d = 0;\n", indent);
+                print_indent(out, indent + 1);
+                fprintf(out, "for (; %s >= 1 && %s <= %d; %s++) {\n",
+                        idx->c_name, idx->c_name, tbl->occurs, idx->c_name);
+
+                WhenBranch *w = node->data.search_stmt.when_branches;
+                int first = 1;
+                while (w) {
+                    print_indent(out, indent + 2);
+                    fprintf(out, "%sif (", first ? "" : "else ");
+                    gen_condition(w->cond, out);
+                    fprintf(out, ") {\n");
+                    print_indent(out, indent + 3);
+                    fprintf(out, "_found_%d = 1;\n", indent);
+                    gen_nodes(w->body, out, indent + 3);
+                    print_indent(out, indent + 3);
+                    fprintf(out, "break;\n");
+                    print_indent(out, indent + 2);
+                    fprintf(out, "}\n");
+                    first = 0;
+                    w = w->next;
+                }
+
+                print_indent(out, indent + 1);
+                fprintf(out, "}\n");
+                if (node->data.search_stmt.at_end_branch) {
+                    print_indent(out, indent + 1);
+                    fprintf(out, "if (!_found_%d) {\n", indent);
+                    gen_nodes(node->data.search_stmt.at_end_branch, out, indent + 2);
+                    print_indent(out, indent + 1);
+                    fprintf(out, "}\n");
+                }
+                print_indent(out, indent);
+                fprintf(out, "}\n");
+                break;
+            }
+
             case NODE_EXIT_PROGRAM:
                 fprintf(out, "return;\n");
                 break;
@@ -1892,4 +1944,14 @@ static void gen_sync_redefines(const char *changed_var, FILE *out, int indent) {
         }
         fprintf(out, ");\n");
     }
+}
+
+ASTNode* new_search(const char *table_name, ASTNode *at_end_b, WhenBranch *when_branches) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_SEARCH;
+    strncpy(n->data.search_stmt.table_name, table_name, 63);
+    n->data.search_stmt.table_name[63] = '\0';
+    n->data.search_stmt.at_end_branch = at_end_b;
+    n->data.search_stmt.when_branches = when_branches;
+    return n;
 }

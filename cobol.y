@@ -121,6 +121,7 @@ static char* next_filler_name(void) {
 %token STRING_KW UNSTRING_KW DELIMITED SIZE_KW END_STRING END_UNSTRING
 %token LINKAGE CALL REFERENCE CONTENT EXIT_KW PROGRAM_KW GOBACK
 %token DATE_KW YYYYMMDD_KW TIME_KW DAY_OF_WEEK_KW
+%token SEARCH END_SEARCH UP DOWN
 
 %left OR
 %left AND
@@ -145,6 +146,9 @@ static char* next_filler_name(void) {
 %type <call_arg> call_args call_arg
 %type <disp_item> display_items display_item
 %type <num> opt_by_mode opt_no_advancing inspect_mode accept_dt_source
+%type <str> opt_indexed_by
+%type <when_branch> search_whens search_when
+%type <node> opt_search_at_end
 
 %%
 
@@ -512,6 +516,11 @@ var_declarations:
     | var_declarations var_decl
     ;
 
+opt_indexed_by:
+    /* leeg */                    { $$ = NULL; }
+    | INDEXED opt_by IDENTIFIER   { $$ = $3; }
+    ;
+
 opt_occurs:
     /* leeg */ { $$ = 0; }
     | OCCURS NUMBER TIMES { $$ = $2; }
@@ -557,7 +566,7 @@ var_decl:
         fprintf(out, "struct {\n");
         free($2);
     }
-    | NUMBER field_name opt_redefines PIC PIC_PATTERN opt_occurs opt_value DOT {
+    | NUMBER field_name opt_redefines PIC PIC_PATTERN opt_occurs opt_indexed_by opt_value DOT {
         if ($1 == 1) flush_current_01_record();
 
         int in_group = (current_01_record[0] != '\0');
@@ -589,12 +598,12 @@ var_decl:
 
             add_symbol($2, TYPE_NUM, int_digits + scale, scale, is_edited, has_dot, is_signed, $5);
             long long init_v = 0;
-            if ($7.has_val) {
-                if ($7.is_dec) {
-                    init_v = parse_scaled_decimal($7.str_val, scale);
-                    free($7.str_val);
+            if ($8.has_val) {
+                if ($8.is_dec) {
+                    init_v = parse_scaled_decimal($8.str_val, scale);
+                    free($8.str_val);
                 } else {
-                    init_v = (long long)$7.num_val * pow10_int(scale);
+                    init_v = (long long)$8.num_val * pow10_int(scale);
                 }
             }
 
@@ -619,7 +628,7 @@ var_decl:
             add_symbol($2, TYPE_STR, len, 0, 0, 0, 0, $5);
             if ($6 > 0) {
                 set_symbol_occurs($2, $6);
-                if ($7.has_val && $7.str_val) free($7.str_val);
+                if ($8.has_val && $8.str_val) free($8.str_val);
                 if (in_group) {
                     append_struct_init("{{0}}");
                     fprintf(out, "    char %s[%d][%d];\n", c_name, $6, len + 1);
@@ -627,21 +636,36 @@ var_decl:
                     fprintf(out, "char %s[%d][%d] = {{0}};\n", c_name, $6, len + 1);
                 }
             } else if (in_group) {
-                if ($7.has_val && $7.str_val) {
-                    append_struct_init($7.str_val);
-                    free($7.str_val);
+                if ($8.has_val && $8.str_val) {
+                    append_struct_init($8.str_val);
+                    free($8.str_val);
                 } else {
                     append_struct_init("\"\"");
                 }
                 fprintf(out, "    char %s[%d];\n", c_name, len + 1);
             } else {
-                if ($7.has_val && $7.str_val) {
-                    fprintf(out, "char %s[%d] = %s;\n", c_name, len + 1, $7.str_val);
-                    free($7.str_val);
+                if ($8.has_val && $8.str_val) {
+                    fprintf(out, "char %s[%d] = %s;\n", c_name, len + 1, $8.str_val);
+                    free($8.str_val);
                 } else {
                     fprintf(out, "char %s[%d] = \"\";\n", c_name, len + 1);
                 }
             }
+        }
+
+        if ($7) {
+            char idx_c[64];
+            to_c_name($7, idx_c);
+            add_symbol($7, TYPE_NUM, 4, 0, 0, 0, 1, "S9(4)");
+            if (in_group) {
+                append_struct_init("1LL");
+                fprintf(out, "    long long %s;\n", idx_c);
+                set_symbol_parent($7, current_01_record);
+            } else {
+                fprintf(out, "long long %s = 1LL;\n", idx_c);
+            }
+            set_symbol_index_var($2, $7);
+            free($7);
         }
 
         if ($3) {
@@ -1228,6 +1252,34 @@ stmt_core:
     | UNSTRING_KW var_ref DELIMITED opt_by STRING_LITERAL INTO unstring_targets opt_end_unstring {
         $$ = new_unstring_stmt($2, 0, $5, $7);
     }
+    | SET var_ref TO NUMBER {
+        Symbol *s = find_symbol($2.name);
+        if (!s || s->type != TYPE_NUM) {
+            fprintf(stderr, "Fout op regel %d: Ongeldige index '%s' bij SET\n", yylineno, $2.name);
+            exit(1);
+        }
+        $$ = new_move_num($2, $4);
+    }
+    | SET var_ref TO var_ref {
+        Symbol *s = find_symbol($2.name);
+        if (!s || s->type != TYPE_NUM) {
+            fprintf(stderr, "Fout op regel %d: Ongeldige index '%s' bij SET\n", yylineno, $2.name);
+            exit(1);
+        }
+        $$ = new_move_var($4, $2);
+    }
+    | SET IDENTIFIER UP BY NUMBER {
+        $$ = new_add_num($2, $5);
+        free($2);
+    }
+    | SET IDENTIFIER DOWN BY NUMBER {
+        $$ = new_sub_num($2, $5);
+        free($2);
+    }
+    | SEARCH IDENTIFIER opt_search_at_end search_whens END_SEARCH {
+        $$ = new_search($2, $3, $4);
+        free($2);
+    }
     ;
 
 display_items:
@@ -1261,6 +1313,20 @@ opt_no_advancing:
     /* leeg */                { $$ = 0; }
     | NO ADVANCING            { $$ = 1; }
     | WITH NO ADVANCING       { $$ = 1; }
+    ;
+
+opt_search_at_end:
+    /* leeg */                        { $$ = NULL; }
+    | AT END_KW inner_statements      { $$ = $3; }
+    ;
+
+search_whens:
+    search_when                       { $$ = $1; }
+    | search_whens search_when        { $$ = append_when($1, $2); }
+    ;
+
+search_when:
+    WHEN condition inner_statements   { $$ = new_when_cond($2, $3); }
     ;
 
 opt_record_kw: /* leeg */ { $$ = NULL; } | RECORD { $$ = NULL; } ;
