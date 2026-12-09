@@ -7,18 +7,21 @@ typedef enum {
     SCR_INPUT_NUM,
     SCR_OUTPUT_STR,
     SCR_OUTPUT_NUM,
-    SCR_BOX
+    SCR_BOX,
+    SCR_HLINE
 } ScreenFieldType;
 
 typedef struct {
     ScreenFieldType type;
     int line;
     int col;
-    int len;        /* Breedte bij SCR_BOX, veldlengte bij input/output */
-    int height;     /* Hoogte bij SCR_BOX (anders 0) */
+    int len;            /* Breedte bij SCR_BOX, veldlengte bij input/output */
+    int height;         /* Hoogte bij SCR_BOX (anders 0) */
     int scale;
-    int fg;         /* Voorgrondkleur (-1 = standaard, 0..7 = COBOL kleur) */
-    int bg;         /* Achtergrondkleur (-1 = standaard, 0..7 = COBOL kleur) */
+    int fg;             /* Voorgrondkleur (-1 = standaard, 0..7 = COBOL kleur) */
+    int bg;             /* Achtergrondkleur (-1 = standaard, 0..7 = COBOL kleur) */
+    int reverse;        /* 1 = vast REVERSE-VIDEO */
+    long long *rev_ptr; /* Dynamische vlag uit COBOL (0 = normaal, 1 = reverse) */
     const char *label_text;
     char *str_ptr;
     long long *num_ptr;

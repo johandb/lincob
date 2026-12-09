@@ -148,6 +148,11 @@ static void draw_box(int line, int col, int width, int height) {
     mvaddch(r2, c2, ACS_LRCORNER);
 }
 
+/* Draw a horizontal line */
+static void draw_hline(int line, int col, int width) {
+    mvhline(line -1, col -1 , ACS_HLINE, width );
+}
+
 void cob_screen_close(void) {
     if (screen_initialized) {
         endwin();
@@ -157,28 +162,34 @@ void cob_screen_close(void) {
 
 void cob_screen_display(ScreenField *fields, int count, int blank_screen) {
     ensure_screen_init();
-    if (blank_screen) clear();
+    if (blank_screen) erase();
 
     char fmt_buf[128];
     for (int i = 0; i < count; i++) {
         ScreenField *f = &fields[i];
         int disp_width = (f->scale > 0) ? f->len + 1 : f->len;
-        attr_t col_attr = get_color_attr(f->fg, f->bg);
+        attr_t attr = get_color_attr(f->fg, f->bg);
 
-        if (col_attr) attron(col_attr);
+        if (f->reverse || (f->rev_ptr != NULL && *(f->rev_ptr) != 0)) {
+            attr |= A_REVERSE;
+        }
+
+        if (attr) attron(attr);
 
         if (f->type == SCR_BOX) {
             draw_box(f->line, f->col, f->len, f->height);
+        } else if (f->type == SCR_HLINE) {
+            draw_hline(f->line, f->col, f->len);
         } else if (f->type == SCR_LABEL && f->label_text) {
             mvprintw(f->line - 1, f->col - 1, "%s", f->label_text);
         } else if ((f->type == SCR_INPUT_STR || f->type == SCR_OUTPUT_STR) && f->str_ptr) {
             mvprintw(f->line - 1, f->col - 1, "%-*s", disp_width, f->str_ptr);
         } else if ((f->type == SCR_INPUT_NUM || f->type == SCR_OUTPUT_NUM) && f->num_ptr) {
             format_scaled_num(*(f->num_ptr), f->len, f->scale, fmt_buf, sizeof(fmt_buf));
-            mvprintw(f->line - 1, f->col - 1, "%-*s", disp_width, fmt_buf);
+            mvprintw(f->line - 1, f->col - 1, "%*s", disp_width, fmt_buf);
         }
 
-        if (col_attr) attroff(col_attr);
+        if (attr) attroff(attr);
     }
     refresh();
 }
@@ -194,21 +205,27 @@ void cob_screen_accept(ScreenField *fields, int count) {
         }
     }
     if (num_inputs == 0) {
+        curs_set(0);
         int ch = getch();
         if (ch == 27) {
             ws_crt_status = 2005;
         } else if (ch >= KEY_F(1) && ch <= KEY_F(12)) {
             ws_crt_status = 1000 + (ch - KEY_F(1) + 1);
         } else if (ch == KEY_PPAGE) {
-            ws_crt_status = 1007; 
+            ws_crt_status = 2003; 
         } else if (ch == KEY_NPAGE) {
-            ws_crt_status = 1008;            
+            ws_crt_status = 2004;
+        } else if (ch == KEY_UP) {
+            ws_crt_status = 2001;
+        } else if (ch == KEY_DOWN) {
+            ws_crt_status = 2002;
         } else {
-            ws_crt_status = 0;
+            ws_crt_status = 0; /* ENTER of andere toets */
         }
         return;
     }
-    
+    curs_set(1);
+
     int cur = 0;
     char buf[256];
     

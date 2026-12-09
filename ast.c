@@ -257,6 +257,46 @@ ASTNode* new_div_num(const char *var_name, int num) {
     return n;
 }
 
+ASTNode* new_add_stmt(ExprNode *val_expr, VarRef target, int has_giving, VarRef giving_target) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_ADD_STMT;
+    n->data.arith_stmt.val_expr = val_expr;
+    n->data.arith_stmt.target = target;
+    n->data.arith_stmt.has_giving = has_giving;
+    n->data.arith_stmt.giving_target = giving_target;
+    return n;
+}
+
+ASTNode* new_sub_stmt(ExprNode *val_expr, VarRef target, int has_giving, VarRef giving_target) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_SUB_STMT;
+    n->data.arith_stmt.val_expr = val_expr;
+    n->data.arith_stmt.target = target;
+    n->data.arith_stmt.has_giving = has_giving;
+    n->data.arith_stmt.giving_target = giving_target;
+    return n;
+}
+
+ASTNode* new_mul_stmt(ExprNode *val_expr, VarRef target, int has_giving, VarRef giving_target) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_MUL_STMT;
+    n->data.arith_stmt.val_expr = val_expr;
+    n->data.arith_stmt.target = target;
+    n->data.arith_stmt.has_giving = has_giving;
+    n->data.arith_stmt.giving_target = giving_target;
+    return n;
+}
+
+ASTNode* new_div_stmt(ExprNode *val_expr, VarRef target, int has_giving, VarRef giving_target) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_DIV_STMT;
+    n->data.arith_stmt.val_expr = val_expr;
+    n->data.arith_stmt.target = target;
+    n->data.arith_stmt.has_giving = has_giving;
+    n->data.arith_stmt.giving_target = giving_target;
+    return n;
+}
+
 ASTNode* new_if(Condition *cond, ASTNode *then_b, ASTNode *else_b) {
     ASTNode *n = calloc(1, sizeof(ASTNode));
     n->type = NODE_IF;
@@ -474,14 +514,20 @@ static void gen_display_symbol(Symbol *s, VarRef ref_override, int has_index, FI
         } else {
             if (s->scale > 0) {
                 long long div = pow10_int(s->scale);
-                fprintf(out, "printf(\"%%s%%lld.%%0%dlld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL), llabs(%s %% %lldLL));\n",
-                        s->scale, ref, ref, div, ref, div);
+                int int_width = (s->length - s->scale) + (s->is_signed ? 1 : 0);
+                if (int_width < 1) int_width = 1;
+                fprintf(out, "{ char _num_buf[64]; snprintf(_num_buf, sizeof(_num_buf), \"%%s%%lld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL)); printf(\"%%%ds.%%0%dlld\", _num_buf, llabs(%s %% %lldLL)); }\n",
+                        ref, ref, div, int_width, s->scale, ref, div);
             } else {
                 fprintf(out, "printf(\"%%0%dlld\", %s);\n", s->length, ref);
             }
         }
     } else {
-        fprintf(out, "printf(\"%%s\", %s);\n", ref);
+        if (s->length > 0) {
+            fprintf(out, "printf(\"%%-%ds\", %s);\n", s->length, ref);
+        } else {
+            fprintf(out, "printf(\"%%s\", %s);\n", ref);
+        }
     }
 }
 
@@ -591,14 +637,20 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     } else {
                         if (s->scale > 0) {
                             long long div = pow10_int(s->scale);
-                            fprintf(out, "printf(\"%%s%%lld.%%0%dlld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL), llabs(%s %% %lldLL));\n",
-                                     s->scale, ref, ref, div, ref, div);
+                            int int_width = (s->length - s->scale) + (s->is_signed ? 1 : 0);
+                            if (int_width < 1) int_width = 1;
+                            fprintf(out, "{ char _num_buf[64]; snprintf(_num_buf, sizeof(_num_buf), \"%%s%%lld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL)); printf(\"%%%ds.%%0%dlld\\n\", _num_buf, llabs(%s %% %lldLL)); }\n",
+                                    ref, ref, div, int_width, s->scale, ref, div);
                         } else {
-                            fprintf(out, "printf(\"%%0%dlld\", %s);\n", s->length, ref);
+                            fprintf(out, "printf(\"%%0%dlld\\n\", %s);\n", s->length, ref);
                         }
                     }
                 } else {
-                    fprintf(out, "printf(\"%%s\\n\", %s);\n", ref);
+                    if (s->length > 0) {
+                        fprintf(out, "printf(\"%%-%ds\\n\", %s);\n", s->length, ref);
+                    } else {
+                        fprintf(out, "printf(\"%%s\\n\", %s);\n", ref);
+                    }
                 }
                 break;
             }
@@ -738,6 +790,132 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 } else {
                     fprintf(out, "%s /= %dLL;\n", s->c_name, node->data.add_num.num);
                 }                
+                break;
+            }
+
+            case NODE_ADD_STMT:
+            case NODE_SUB_STMT: {
+                char op = (node->type == NODE_ADD_STMT) ? '+' : '-';
+                VarRef dest_ref_struct = node->data.arith_stmt.has_giving
+                                         ? node->data.arith_stmt.giving_target
+                                         : node->data.arith_stmt.target;
+                Symbol *dest_sym = find_symbol(dest_ref_struct.name);
+                Symbol *src_sym = find_symbol(node->data.arith_stmt.target.name);
+                if (!dest_sym || !src_sym) {
+                    fprintf(stderr, "Fout: Onbekende variabele in ADD/SUBTRACT\n");
+                    exit(1);
+                }
+
+                char src_c[128], dest_c[128];
+                format_var_ref(node->data.arith_stmt.target.name,
+                               node->data.arith_stmt.target.idx_var,
+                               node->data.arith_stmt.target.idx_num, src_c);
+                format_var_ref(dest_ref_struct.name,
+                               dest_ref_struct.idx_var,
+                               dest_ref_struct.idx_num, dest_c);
+
+                int expr_scale = get_expr_max_scale(node->data.arith_stmt.val_expr);
+                int work_scale = dest_sym->scale;
+                if (src_sym->scale > work_scale) work_scale = src_sym->scale;
+                if (expr_scale > work_scale) work_scale = expr_scale;
+
+                int src_diff = work_scale - src_sym->scale;
+                fprintf(out, "%s = ", dest_c);
+                if (work_scale > dest_sym->scale) {
+                    fprintf(out, "(");
+                }
+                if (src_diff > 0) {
+                    fprintf(out, "(%s * %lldLL)", src_c, pow10_int(src_diff));
+                } else {
+                    fprintf(out, "%s", src_c);
+                }
+                fprintf(out, " %c ", op);
+                gen_expr(node->data.arith_stmt.val_expr, out, work_scale);
+                if (work_scale > dest_sym->scale) {
+                    fprintf(out, ") / %lldLL", pow10_int(work_scale - dest_sym->scale));
+                }
+                fprintf(out, ";\n");
+                gen_sync_redefines(dest_ref_struct.name, out, indent);
+                break;
+            }
+
+            case NODE_MUL_STMT: {
+                VarRef dest_ref_struct = node->data.arith_stmt.has_giving
+                                         ? node->data.arith_stmt.giving_target
+                                         : node->data.arith_stmt.target;
+                Symbol *dest_sym = find_symbol(dest_ref_struct.name);
+                Symbol *src_sym = find_symbol(node->data.arith_stmt.target.name);
+                if (!dest_sym || !src_sym) {
+                    fprintf(stderr, "Fout: Onbekende variabele in MULTIPLY\n");
+                    exit(1);
+                }
+
+                char src_c[128], dest_c[128];
+                format_var_ref(node->data.arith_stmt.target.name,
+                               node->data.arith_stmt.target.idx_var,
+                               node->data.arith_stmt.target.idx_num, src_c);
+                format_var_ref(dest_ref_struct.name,
+                               dest_ref_struct.idx_var,
+                               dest_ref_struct.idx_num, dest_c);
+
+                int expr_scale = get_expr_max_scale(node->data.arith_stmt.val_expr);
+                int total_scale = src_sym->scale + expr_scale;
+
+                fprintf(out, "%s = ", dest_c);
+                if (total_scale > dest_sym->scale) {
+                    fprintf(out, "(%s * ", src_c);
+                    gen_expr(node->data.arith_stmt.val_expr, out, expr_scale);
+                    fprintf(out, ") / %lldLL;\n", pow10_int(total_scale - dest_sym->scale));
+                } else if (total_scale < dest_sym->scale) {
+                    fprintf(out, "(%s * ", src_c);
+                    gen_expr(node->data.arith_stmt.val_expr, out, expr_scale);
+                    fprintf(out, ") * %lldLL;\n", pow10_int(dest_sym->scale - total_scale));
+                } else {
+                    fprintf(out, "%s * ", src_c);
+                    gen_expr(node->data.arith_stmt.val_expr, out, expr_scale);
+                    fprintf(out, ";\n");
+                }
+                gen_sync_redefines(dest_ref_struct.name, out, indent);
+                break;
+            }
+
+            case NODE_DIV_STMT: {
+                VarRef dest_ref_struct = node->data.arith_stmt.has_giving
+                                         ? node->data.arith_stmt.giving_target
+                                         : node->data.arith_stmt.target;
+                Symbol *dest_sym = find_symbol(dest_ref_struct.name);
+                Symbol *src_sym = find_symbol(node->data.arith_stmt.target.name);
+                if (!dest_sym || !src_sym) {
+                    fprintf(stderr, "Fout: Onbekende variabele in DIVIDE\n");
+                    exit(1);
+                }
+
+                char src_c[128], dest_c[128];
+                format_var_ref(node->data.arith_stmt.target.name,
+                               node->data.arith_stmt.target.idx_var,
+                               node->data.arith_stmt.target.idx_num, src_c);
+                format_var_ref(dest_ref_struct.name,
+                               dest_ref_struct.idx_var,
+                               dest_ref_struct.idx_num, dest_c);
+
+                int expr_scale = get_expr_max_scale(node->data.arith_stmt.val_expr);
+                int scale_shift = dest_sym->scale + expr_scale - src_sym->scale;
+
+                fprintf(out, "%s = ", dest_c);
+                if (scale_shift > 0) {
+                    fprintf(out, "(%s * %lldLL) / ", src_c, pow10_int(scale_shift));
+                    gen_expr(node->data.arith_stmt.val_expr, out, expr_scale);
+                    fprintf(out, ";\n");
+                } else if (scale_shift < 0) {
+                    fprintf(out, "(%s / ", src_c);
+                    gen_expr(node->data.arith_stmt.val_expr, out, expr_scale);
+                    fprintf(out, ") / %lldLL;\n", pow10_int(-scale_shift));
+                } else {
+                    fprintf(out, "%s / ", src_c);
+                    gen_expr(node->data.arith_stmt.val_expr, out, expr_scale);
+                    fprintf(out, ";\n");
+                }
+                gen_sync_redefines(dest_ref_struct.name, out, indent);
                 break;
             }
 
@@ -911,8 +1089,16 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     for (int i = 0; i < n_fields; i++) {
                         print_indent(out, indent);
                         if (fields[i]->type == TYPE_NUM) {
-                            fprintf(out, "fprintf(%s, \"%%0%dlld\", %s);\n",
-                                    f->c_fp_name, fields[i]->length, fields[i]->c_name);
+                            if (fields[i]->sign_separate == 1) {
+                                fprintf(out, "fprintf(%s, \"%%c%%0%dlld\", (%s < 0 ? '-' : '+'), llabs(%s));\n",
+                                        f->c_fp_name, fields[i]->length, fields[i]->c_name, fields[i]->c_name);
+                            } else if (fields[i]->sign_separate == 2) {
+                                fprintf(out, "fprintf(%s, \"%%0%dlld%%c\", llabs(%s), (%s < 0 ? '-' : '+'));\n",
+                                        f->c_fp_name, fields[i]->length, fields[i]->c_name, fields[i]->c_name);
+                            } else {
+                                fprintf(out, "fprintf(%s, \"%%0%dlld\", %s);\n",
+                                        f->c_fp_name, fields[i]->length, fields[i]->c_name);
+                            }
                         } else {
                             fprintf(out, "fprintf(%s, \"%%-%ds\", %s);\n",
                                     f->c_fp_name, fields[i]->length, fields[i]->c_name);
@@ -976,7 +1162,8 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     int n_fields = get_record_fields(rec->cobol_name, fields, 64);
                     int offset = 0;
                     for (int i = 0; i < n_fields; i++) {
-                        int flen = fields[i]->length;
+                        int has_sep_sign = (fields[i]->sign_separate > 0) ? 1 : 0;
+                        int flen = fields[i]->length + has_sep_sign;
                         print_indent(out, indent + 2);
                         fprintf(out, "{\n");
                         print_indent(out, indent + 3);
@@ -985,7 +1172,12 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                         fprintf(out, "if ((int)strlen(_line_buf) > %d) strncpy(_tmp, _line_buf + %d, %d);\n", offset, offset, flen);
                         print_indent(out, indent + 3);
                         if (fields[i]->type == TYPE_NUM) {
-                            fprintf(out, "%s = atoll(_tmp);\n", fields[i]->c_name);
+                            if (fields[i]->sign_separate == 2) {
+                                fprintf(out, "int _tlen = (int)strlen(_tmp); int _neg = 0; if (_tlen > 0 && (_tmp[_tlen - 1] == '-' || _tmp[_tlen - 1] == '+')) { _neg = (_tmp[_tlen - 1] == '-'); _tmp[_tlen - 1] = '\\0'; } %s = _neg ? -llabs(atoll(_tmp)) : llabs(atoll(_tmp));\n",
+                                        fields[i]->c_name);
+                            } else {
+                                fprintf(out, "%s = atoll(_tmp);\n", fields[i]->c_name);
+                            }
                         } else {
                             fprintf(out, "int _end = strlen(_tmp) - 1; while (_end >= 0 && _tmp[_end] == ' ') _tmp[_end--] = '\\0';\n");
                             print_indent(out, indent + 3);

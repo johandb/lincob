@@ -48,8 +48,9 @@ void add_symbol(const char *name, VarType type, int len, int scale, int is_edite
     symtab[sym_count].is_edited = is_edited;
     symtab[sym_count].has_dot = has_dot;
     symtab[sym_count].is_signed = is_signed;
+    symtab[sym_count].sign_separate = 0;
     symtab[sym_count].occurs = 0;
-	symtab[sym_count].is_linkage = 0;
+    symtab[sym_count].is_linkage = 0;
 
     if (pic_pattern != NULL) {
         strncpy(symtab[sym_count].pic_pattern, pic_pattern, 63);
@@ -60,6 +61,9 @@ void add_symbol(const char *name, VarType type, int len, int scale, int is_edite
 
     symtab[sym_count].parent_record[0] = '\0';
     symtab[sym_count].is_group = 0;
+    symtab[sym_count].redefines_var[0] = '\0';
+    symtab[sym_count].redefines_offset = 0;
+    symtab[sym_count].index_var[0] = '\0';
 
     sym_count++;
 }

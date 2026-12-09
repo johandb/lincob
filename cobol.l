@@ -15,7 +15,9 @@
 "ACCEPT"            { return ACCEPT; }
 "FOREGROUND-COLOR"  { return FOREGROUND_COLOR; }
 "BACKGROUND-COLOR"  { return BACKGROUND_COLOR; }
+"REVERSE-VIDEO"     { return REVERSE_VIDEO; }
 "BOX"               { return BOX; }
+"HLINE"             { return HLINE; }    
 "WIDTH"             { return WIDTH; }
 "HEIGHT"            { return HEIGHT; }
 
@@ -124,8 +126,12 @@
 "FOR"               { return FOR; }
 "ALL"               { return ALL; }
 "LEADING"           { return LEADING; }
+"TRAILING"          { return TRAILING; }
 "FIRST"             { return FIRST; }
 "CHARACTERS"        { return CHARACTERS; }
+"SIGN"              { return SIGN; }
+"SEPARATE"          { return SEPARATE; }
+"CHARACTER"         { /* Optioneel in SIGN IS LEADING SEPARATE CHARACTER */ }
 
 "LINKAGE"           { return LINKAGE; }
 "CALL"              { return CALL; }
