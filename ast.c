@@ -1498,8 +1498,12 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     const char *dtype = (p->delim_type == 1) ? "DELIM_SPACE" :
                                         (p->delim_type == 2) ? "DELIM_LITERAL" : "DELIM_SIZE";
                     const char *dstr = (p->delim_type == 2 && p->delim_str) ? p->delim_str : "NULL";
-                    if (p->is_literal) {
+                    if (p->is_literal == 1) {
                         fprintf(out, "{ %s, %s, %s },\n", p->literal_str, dtype, dstr);
+                    } else if (p->is_literal == 2) {
+                        char fexpr[512];
+                        format_func_call(p->func_call, fexpr, sizeof(fexpr));
+                        fprintf(out, "{ %s, %s, %s },\n", fexpr, dtype, dstr);
                     } else {
                         char sref[512];
                         format_str_source(p->var_ref, sref, sizeof(sref));
@@ -1892,7 +1896,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
 void generate_c_code(ASTNode *root, FILE *out) {
     for (ASTNode *curr = root; curr != NULL; curr = curr->next) {
         if (curr->type == NODE_PARAGRAPH) {
-            fprintf(out, "void %s(void);\n", curr->data.paragraph.name);
+            fprintf(out, "static void %s(void);\n", curr->data.paragraph.name);
         }
     }
     fprintf(out, "\n");
@@ -1930,7 +1934,7 @@ void generate_c_code(ASTNode *root, FILE *out) {
 
     for (ASTNode *curr = root; curr != NULL; curr = curr->next) {
         if (curr->type == NODE_PARAGRAPH) {
-            fprintf(out, "void %s(void) {\n", curr->data.paragraph.name);
+            fprintf(out, "static void %s(void) {\n", curr->data.paragraph.name);
             gen_nodes(curr->data.paragraph.body, out, 1);
             fprintf(out, "}\n\n");
         }
@@ -2051,6 +2055,15 @@ StringPart* append_string_part(StringPart *list, StringPart *part) {
     while (curr->next) curr = curr->next;
     curr->next = part;
     return list;
+}
+
+StringPart* new_string_part_func(FuncCall func, int delim_type, char *delim_str) {
+    StringPart *p = calloc(1, sizeof(StringPart));
+    p->is_literal = 2;
+    p->func_call = func;
+    p->delim_type = delim_type;
+    p->delim_str = delim_str;
+    return p;
 }
 
 ASTNode* new_string_stmt(StringPart *parts, VarRef dest) {

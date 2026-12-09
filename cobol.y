@@ -14,13 +14,13 @@ extern FILE *yyin;
 extern int yylineno;
 extern char *yytext;
 
+FILE *out;
 FILE* preprocess_cobol(const char *input_filename);
 void yyerror(const char *s);
-FILE *out;
 char current_01_record[64] = "";
-char struct_init_buf[2048] = "";
 char current_sub_group[64] = "";
 int current_sub_level = 0;
+char struct_init_buf[2048] = "";
 int struct_init_count = 0;
 int parse_failed = 0;
 char last_declared_var[64] = "";
@@ -232,9 +232,9 @@ file_control:
         to_c_name($2, c_name);
         if ($6.is_indexed) {
             set_file_indexed($2, $6.access_mode, $6.key_name, $6.status_name);
-            fprintf(out, "CobolBTreeFile bt_%s;\n", c_name);
+            fprintf(out, "static CobolBTreeFile bt_%s;\n", c_name);
             if ($6.status_name[0] == '\0') {
-                fprintf(out, "char _dummy_status_%s[2] = \"00\";\n", c_name);
+                fprintf(out, "static char _dummy_status_%s[2] = \"00\";\n", c_name);
             }
         } else {
             FileEntry *f = find_file($2);
@@ -242,7 +242,7 @@ file_control:
                 strncpy(f->status_name, $6.status_name, 63);
                 f->status_name[63] = '\0';
             }
-            fprintf(out, "FILE *fp_%s = NULL;\n", c_name);
+            fprintf(out, "static FILE *fp_%s = NULL;\n", c_name);
         }
         free($2);
         free($5);
@@ -356,7 +356,7 @@ screen_header:
         }
         add_screen($2);
         current_screen = find_screen($2);
-        fprintf(out, "ScreenField %s[] = {\n", current_screen->c_name);
+        fprintf(out, "static ScreenField %s[] = {\n", current_screen->c_name);
         free($2);
     }
     ;
@@ -563,7 +563,7 @@ fd_entry:
         to_c_name($5, c_name);
         int len = ($7[1] == '(') ? atoi($7 + 2) : (int)strlen($7);
         add_symbol($5, TYPE_STR, len, 0, 0, 0, 0, $7);
-        fprintf(out, "char %s[%d] = \"\";\n", c_name, len + 1);
+        fprintf(out, "static char %s[%d] = \"\";\n", c_name, len + 1);
         current_01_record[0] = '\0';
         free($2); free($5); free($7);
     }
@@ -572,7 +572,7 @@ fd_entry:
         add_symbol($5, TYPE_STR, 0, 0, 0, 0, 0, "");
         strncpy(current_01_record, $5, 63);
         current_01_record[63] = '\0';
-        fprintf(out, "struct {\n");
+        fprintf(out, "static struct {\n");
         free($2); free($5);
     } sub_fields {
         char c_name[64];
@@ -769,7 +769,7 @@ var_decl:
                 char idx_c[64];
                 to_c_name($4.idx_var, idx_c);
                 add_symbol($4.idx_var, TYPE_NUM, 4, 0, 0, 0, 1, "S9(4)");
-                fprintf(out, "long long %s = 1LL;\n", idx_c);
+                fprintf(out, "static long long %s = 1LL;\n", idx_c);
             }
             add_symbol($2, TYPE_STR, 0, 0, 0, 0, 0, "");
             if ($3) {
@@ -785,7 +785,7 @@ var_decl:
             }
             strncpy(current_01_record, $2, 63);
             current_01_record[63] = '\0';
-            fprintf(out, "struct {\n");
+            fprintf(out, "static struct {\n");
         } else {
             flush_sub_group();
             add_symbol($2, TYPE_STR, 0, 0, 0, 0, 0, "");
@@ -870,7 +870,7 @@ var_decl:
                 if (in_group) {
                     fprintf(out, "    long long %s[%d];\n", c_name, $6.occurs_cnt);
                 } else {
-                    fprintf(out, "long long %s[%d] = {0};\n", c_name, $6.occurs_cnt);
+                    fprintf(out, "static long long %s[%d] = {0};\n", c_name, $6.occurs_cnt);
                 }
             } else if (in_group) {
                 if (current_sub_group[0] == '\0' && init_v != 0) {
@@ -880,7 +880,7 @@ var_decl:
                 }
                 fprintf(out, "    long long %s;\n", c_name);
             } else {
-                fprintf(out, "long long %s = %lldLL;\n", c_name, init_v);
+                fprintf(out, "static long long %s = %lldLL;\n", c_name, init_v);
             }
         } else {
             int len = (pat[1] == '(') ? atoi(pat + 2) : (int)strlen(pat);
@@ -891,7 +891,7 @@ var_decl:
                 if (in_group) {
                     fprintf(out, "    char %s[%d][%d];\n", c_name, $6.occurs_cnt, len + 1);
                 } else {
-                    fprintf(out, "char %s[%d][%d] = {{0}};\n", c_name, $6.occurs_cnt, len + 1);
+                    fprintf(out, "static char %s[%d][%d] = {{0}};\n", c_name, $6.occurs_cnt, len + 1);
                 }
             } else if (in_group) {
                 if (current_sub_group[0] == '\0') {
@@ -907,10 +907,10 @@ var_decl:
                 fprintf(out, "    char %s[%d];\n", c_name, len + 1);
             } else {
                 if ($6.has_val && $6.str_val) {
-                    fprintf(out, "char %s[%d] = %s;\n", c_name, len + 1, $6.str_val);
+                    fprintf(out, "static char %s[%d] = %s;\n", c_name, len + 1, $6.str_val);
                     free($6.str_val);
                 } else {
-                    fprintf(out, "char %s[%d] = \"\";\n", c_name, len + 1);
+                    fprintf(out, "static char %s[%d] = \"\";\n", c_name, len + 1);
                 }
             }
         }
@@ -928,7 +928,7 @@ var_decl:
                 fprintf(out, "    long long %s;\n", idx_c);
                 set_symbol_parent($6.idx_var, active_parent);
             } else {
-                fprintf(out, "long long %s = 1LL;\n", idx_c);
+                fprintf(out, "static long long %s = 1LL;\n", idx_c);
             }
             set_symbol_index_var($2, $6.idx_var);
             free($6.idx_var);
@@ -974,7 +974,7 @@ var_decl:
             fprintf(out, "    long long %s;\n", c_name);
             set_symbol_parent($2, active_parent);
         } else {
-            fprintf(out, "long long %s = %lldLL;\n", c_name, init_v);
+            fprintf(out, "static long long %s = %lldLL;\n", c_name, init_v);
         }
         strncpy(last_declared_var, $2, 63);
         last_declared_var[63] = '\0';
@@ -995,13 +995,13 @@ var_decl:
         }
         add_cond88($2, last_declared_var, 0, 0, $4);
         free($2); free($4);
-    }   
+    }
     | NUMBER IDENTIFIER VALUE SPACES_KW DOT {
         if ($1 != 88 || last_declared_var[0] == '\0') {
             fprintf(stderr, "Fout op regel %d: Ongeldige 88-level declaratie '%s'\n", yylineno, $2);
             exit(1);
         }
-        add_cond88($2, last_declared_var, 0, 0, """");
+        add_cond88($2, last_declared_var, 0, 0, "\"\"");
         free($2);
     }
     | NUMBER IDENTIFIER VALUE ZEROS_KW DOT {
@@ -1813,6 +1813,9 @@ string_part:
     }
     | var_ref opt_delimited {
         $$ = new_string_part_var($1, $2.dtype, $2.dstr);
+    }
+    | func_call opt_delimited {
+        $$ = new_string_part_func($1, $2.dtype, $2.dstr);
     }
     ;
 

@@ -138,10 +138,20 @@ typedef struct WhenBranch {
     struct WhenBranch *next;
 } WhenBranch;
 
+typedef struct FuncCall {
+    char func_name[64];
+    int has_arg;
+    int arg_is_lit;         /* 0 = VarRef, 1 = STRING_LITERAL, 2 = geneste FuncCall */
+    char *arg_str;
+    VarRef arg_ref;
+    struct FuncCall *inner_func;
+} FuncCall;
+
 typedef struct StringPart {
-    int is_literal;         /* 1 = STRING_LITERAL, 0 = VarRef */
+    int is_literal;         /* 1 = STRING_LITERAL, 0 = VarRef, 2 = FuncCall */
     char *literal_str;
     VarRef var_ref;
+    FuncCall func_call;
     int delim_type;         /* 0 = SIZE, 1 = SPACE, 2 = LITERAL */
     char *delim_str;
     struct StringPart *next;
@@ -161,15 +171,6 @@ typedef struct CallArg {
     VarRef var_ref;
     struct CallArg *next;
 } CallArg;
-
-typedef struct FuncCall {
-    char func_name[64];
-    int has_arg;
-    int arg_is_lit;         /* 0 = VarRef, 1 = STRING_LITERAL, 2 = geneste FuncCall */
-    char *arg_str;
-    VarRef arg_ref;
-    struct FuncCall *inner_func;
-} FuncCall;
 
 typedef struct DisplayItem {
     int is_literal;         /* 1 = string literal, 0 = var_ref, 2 = func_call */
@@ -375,6 +376,8 @@ void generate_c_code(ASTNode *root, FILE *out);
 
 StringPart* new_string_part_lit(char *lit, int delim_type, char *delim_str);
 StringPart* new_string_part_var(VarRef ref, int delim_type, char *delim_str);
+StringPart* new_string_part_func(FuncCall func, int delim_type, char *delim_str);
+
 StringPart* append_string_part(StringPart *list, StringPart *part);
 ASTNode* new_string_stmt(StringPart *parts, VarRef dest);
 
