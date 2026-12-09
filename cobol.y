@@ -667,16 +667,21 @@ var_declarations:
 func_call:
     FUNCTION_KW IDENTIFIER {
         VarRef empty = {0};
-        $$ = make_func_call($2, 0, 0, NULL, empty);
+        $$ = make_func_call($2, 0, 0, NULL, empty, NULL);
         free($2);
     }
     | FUNCTION_KW IDENTIFIER LPAREN STRING_LITERAL RPAREN {
         VarRef empty = {0};
-        $$ = make_func_call($2, 1, 1, $4, empty);
+        $$ = make_func_call($2, 1, 1, $4, empty, NULL);
         free($2);
     }
     | FUNCTION_KW IDENTIFIER LPAREN var_ref RPAREN {
-        $$ = make_func_call($2, 1, 0, NULL, $4);
+        $$ = make_func_call($2, 1, 0, NULL, $4, NULL);
+        free($2);
+    }
+    | FUNCTION_KW IDENTIFIER LPAREN func_call RPAREN {
+        VarRef empty = {0};
+        $$ = make_func_call($2, 1, 2, NULL, empty, alloc_func_call($4));
         free($2);
     }
     ;
@@ -1726,14 +1731,21 @@ expr:
     }
     | FUNCTION_KW IDENTIFIER LPAREN STRING_LITERAL RPAREN {
         VarRef empty = {0};
-        if (strcasecmp($2, "LENGTH") == 0) $$ = new_expr_func_len(1, $4, empty);
-        else if (strcasecmp($2, "NUMVAL") == 0) $$ = new_expr_func_numval(1, $4, empty);
+        if (strcasecmp($2, "LENGTH") == 0) $$ = new_expr_func_len(1, $4, empty, NULL);
+        else if (strcasecmp($2, "NUMVAL") == 0) $$ = new_expr_func_numval(1, $4, empty, NULL);
         else { fprintf(stderr, "Fout op regel %d: Onbekende numerieke functie '%s'\n", yylineno, $2); exit(1); }
         free($2);
     }
     | FUNCTION_KW IDENTIFIER LPAREN var_ref RPAREN {
-        if (strcasecmp($2, "LENGTH") == 0) $$ = new_expr_func_len(0, NULL, $4);
-        else if (strcasecmp($2, "NUMVAL") == 0) $$ = new_expr_func_numval(0, NULL, $4);
+        if (strcasecmp($2, "LENGTH") == 0) $$ = new_expr_func_len(0, NULL, $4, NULL);
+        else if (strcasecmp($2, "NUMVAL") == 0) $$ = new_expr_func_numval(0, NULL, $4, NULL);
+        else { fprintf(stderr, "Fout op regel %d: Onbekende numerieke functie '%s'\n", yylineno, $2); exit(1); }
+        free($2);
+    }
+    | FUNCTION_KW IDENTIFIER LPAREN func_call RPAREN {
+        VarRef empty = {0};
+        if (strcasecmp($2, "LENGTH") == 0) $$ = new_expr_func_len(2, NULL, empty, alloc_func_call($4));
+        else if (strcasecmp($2, "NUMVAL") == 0) $$ = new_expr_func_numval(2, NULL, empty, alloc_func_call($4));
         else { fprintf(stderr, "Fout op regel %d: Onbekende numerieke functie '%s'\n", yylineno, $2); exit(1); }
         free($2);
     }

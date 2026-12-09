@@ -67,8 +67,10 @@ static void format_func_call(FuncCall fc, char *out_buf, size_t out_sz) {
 
     char arg_expr[512] = "\"\"";
     if (fc.has_arg) {
-        if (fc.arg_is_lit) {
+        if (fc.arg_is_lit == 1) {
             snprintf(arg_expr, sizeof(arg_expr), "%s", fc.arg_str);
+        } else if (fc.arg_is_lit == 2 && fc.inner_func != NULL) {
+            format_func_call(*(fc.inner_func), arg_expr, sizeof(arg_expr));
         } else {
             format_str_source(fc.arg_ref, arg_expr, sizeof(arg_expr));
         }
@@ -665,25 +667,31 @@ static void gen_expr(ExprNode *e, FILE *out, int target_scale) {
             break;
         }
         case EXPR_FUNC_LEN: {
-            long long len = 0;
-            if (e->data.func_arg.is_lit) {
-                /* Trek de 2 aanhalingstekens af van de string literal */
-                len = (long long)strlen(e->data.func_arg.lit_str) - 2;
+            if (e->data.func_arg.is_lit == 1) {
+                long long len = (long long)strlen(e->data.func_arg.lit_str) - 2;
                 if (len < 0) len = 0;
+                fprintf(out, "%lldLL", len * pow10_int(target_scale));
+            } else if (e->data.func_arg.is_lit == 2 && e->data.func_arg.inner_func != NULL) {
+                char fexpr[512];
+                format_func_call(*(e->data.func_arg.inner_func), fexpr, sizeof(fexpr));
+                fprintf(out, "((long long)strlen(%s) * %lldLL)", fexpr, pow10_int(target_scale));
             } else {
                 Symbol *s = find_symbol(e->data.func_arg.var_ref.name);
                 if (!s) {
                     fprintf(stderr, "Fout: Onbekende variabele '%s' in FUNCTION LENGTH\n", e->data.func_arg.var_ref.name);
                     exit(1);
                 }
-                len = (long long)s->length;
+                fprintf(out, "%lldLL", (long long)s->length * pow10_int(target_scale));
             }
-            fprintf(out, "%lldLL", len * pow10_int(target_scale));
             break;
         }
         case EXPR_FUNC_NUMVAL: {
-            if (e->data.func_arg.is_lit) {
+            if (e->data.func_arg.is_lit == 1) {
                 fprintf(out, "cob_func_numval(%s, %d)", e->data.func_arg.lit_str, target_scale);
+            } else if (e->data.func_arg.is_lit == 2 && e->data.func_arg.inner_func != NULL) {
+                char fexpr[512];
+                format_func_call(*(e->data.func_arg.inner_func), fexpr, sizeof(fexpr));
+                fprintf(out, "cob_func_numval(%s, %d)", fexpr, target_scale);
             } else {
                 char sref[512];
                 format_str_source(e->data.func_arg.var_ref, sref, sizeof(sref));
@@ -2348,25 +2356,27 @@ ASTNode* new_search(const char *table_name, ASTNode *at_end_b, WhenBranch *when_
     return n;
 }
 
-ExprNode* new_expr_func_len(int is_lit, char *lit_str, VarRef ref) {
+ExprNode* new_expr_func_len(int is_lit, char *lit_str, VarRef ref, FuncCall *inner) {
     ExprNode *e = calloc(1, sizeof(ExprNode));
     e->type = EXPR_FUNC_LEN;
     e->data.func_arg.is_lit = is_lit;
     e->data.func_arg.lit_str = lit_str;
     e->data.func_arg.var_ref = ref;
+    e->data.func_arg.inner_func = inner;
     return e;
 }
 
-ExprNode* new_expr_func_numval(int is_lit, char *lit_str, VarRef ref) {
+ExprNode* new_expr_func_numval(int is_lit, char *lit_str, VarRef ref, FuncCall *inner) {
     ExprNode *e = calloc(1, sizeof(ExprNode));
     e->type = EXPR_FUNC_NUMVAL;
     e->data.func_arg.is_lit = is_lit;
     e->data.func_arg.lit_str = lit_str;
     e->data.func_arg.var_ref = ref;
+    e->data.func_arg.inner_func = inner;
     return e;
 }
 
-FuncCall make_func_call(const char *name, int has_arg, int arg_is_lit, char *arg_str, VarRef arg_ref) {
+FuncCall make_func_call(const char *name, int has_arg, int arg_is_lit, char *arg_str, VarRef arg_ref, FuncCall *inner) {
     FuncCall fc;
     memset(&fc, 0, sizeof(FuncCall));
     strncpy(fc.func_name, name, 63);
@@ -2375,7 +2385,14 @@ FuncCall make_func_call(const char *name, int has_arg, int arg_is_lit, char *arg
     fc.arg_is_lit = arg_is_lit;
     fc.arg_str = arg_str;
     fc.arg_ref = arg_ref;
+    fc.inner_func = inner;
     return fc;
+}
+
+FuncCall* alloc_func_call(FuncCall fc) {
+    FuncCall *p = calloc(1, sizeof(FuncCall));
+    *p = fc;
+    return p;
 }
 
 ASTNode* new_move_func(FuncCall func, VarRef dest) {

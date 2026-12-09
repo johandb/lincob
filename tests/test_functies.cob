@@ -8,11 +8,13 @@
        01 WS-GROOT             PIC X(20) VALUE SPACES.
        01 WS-KLEIN             PIC X(20) VALUE SPACES.
        01 WS-GETRIMD           PIC X(20) VALUE SPACES.
+       01 WS-GENEST-TEKST      PIC X(20) VALUE SPACES.
 
        01 WS-PRIJS-TEKST       PIC X(10) VALUE "  125.50  ".
        01 WS-LENGTE            PIC 9(3)  VALUE 0.
-       01 WS-BEDRAG-EXCL       PIC 9(6)V99 VALUE 0.
-       01 WS-BEDRAG-INCL       PIC SZ(4)9V99 VALUE 0.
+       01 WS-BEDRAG-EXCL       PIC 9(5)V99 VALUE 0.
+       01 WS-BEDRAG-INCL       PIC 9(5)V99 VALUE 0.
+       01 WS-BEDRAG-Z          PIC Z(4)9.99 VALUE 0.
 
        PROCEDURE DIVISION.
            DISPLAY "=== START TEST INTRINSIEKE FUNCTIES ===".
@@ -43,10 +45,21 @@
       * 5. NUMVAL (tekst omzetten naar decimaal getal en mee rekenen)
            COMPUTE WS-BEDRAG-EXCL = FUNCTION NUMVAL(WS-PRIJS-TEKST).
            COMPUTE WS-BEDRAG-INCL = FUNCTION NUMVAL(WS-PRIJS-TEKST) * 1.21.
+           MOVE WS-BEDRAG-INCL TO WS-BEDRAG-Z.
            DISPLAY "Bedrag excl. BTW    : " WS-BEDRAG-EXCL.
-           DISPLAY "Bedrag incl. 21% BTW: " WS-BEDRAG-INCL.
-           MOVE -123.65 TO WS-BEDRAG-INCL.
-           DISPLAY "Bedrag incl. 21% BTW: " WS-BEDRAG-INCL.
+           DISPLAY "Bedrag incl. (PIC 9): " WS-BEDRAG-INCL.
+           DISPLAY "Bedrag incl. (PIC Z): " WS-BEDRAG-Z.
+
+      * 6. Geneste functies (binnenste resultaat direct naar buitenste functie)
+           MOVE FUNCTION UPPER-CASE(FUNCTION TRIM(WS-TEKST)) TO WS-GENEST-TEKST.
+           DISPLAY "Genest MOVE         : [" WS-GENEST-TEKST "]".
+           DISPLAY "Genest DISPLAY      : [" FUNCTION LOWER-CASE(FUNCTION TRIM(WS-TEKST)) "]".
+
+           COMPUTE WS-LENGTE = FUNCTION LENGTH(FUNCTION TRIM(WS-TEKST)).
+           DISPLAY "Getrimde lengte     : " WS-LENGTE.
+
+           COMPUTE WS-BEDRAG-EXCL = FUNCTION NUMVAL(FUNCTION TRIM(WS-PRIJS-TEKST)) * 2.
+           DISPLAY "Genest NUMVAL * 2   : " WS-BEDRAG-EXCL.
 
            DISPLAY "=== EINDE TEST ===".
            STOP RUN.

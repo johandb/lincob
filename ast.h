@@ -37,10 +37,11 @@ typedef struct ExprNode {
             struct ExprNode *right;
         } binop;
         struct {
-            int is_lit;
+            int is_lit;     /* 0 = VarRef, 1 = STRING_LITERAL, 2 = geneste FuncCall */
             char *lit_str;
             VarRef var_ref;
-        } func_arg;
+            struct FuncCall *inner_func;
+        } func_arg;        
     } data;
 } ExprNode;
 
@@ -161,12 +162,13 @@ typedef struct CallArg {
     struct CallArg *next;
 } CallArg;
 
-typedef struct {
+typedef struct FuncCall {
     char func_name[64];
     int has_arg;
-    int arg_is_lit;
+    int arg_is_lit;         /* 0 = VarRef, 1 = STRING_LITERAL, 2 = geneste FuncCall */
     char *arg_str;
     VarRef arg_ref;
+    struct FuncCall *inner_func;
 } FuncCall;
 
 typedef struct DisplayItem {
@@ -405,9 +407,13 @@ ASTNode* new_perform_times_para(const char *para_name, int is_var, int count_num
 
 ASTNode* new_search(const char *table_name, ASTNode *at_end_b, WhenBranch *when_branches);
 
-ExprNode* new_expr_func_len(int is_lit, char *lit_str, VarRef ref);
-ExprNode* new_expr_func_numval(int is_lit, char *lit_str, VarRef ref);
-FuncCall make_func_call(const char *name, int has_arg, int arg_is_lit, char *arg_str, VarRef arg_ref);
+ASTNode* new_move_func(FuncCall func, VarRef dest);
+DisplayItem* new_display_item_func(FuncCall func);
+
+ExprNode* new_expr_func_len(int is_lit, char *lit_str, VarRef ref, FuncCall *inner);
+ExprNode* new_expr_func_numval(int is_lit, char *lit_str, VarRef ref, FuncCall *inner);
+FuncCall make_func_call(const char *name, int has_arg, int arg_is_lit, char *arg_str, VarRef arg_ref, FuncCall *inner);
+FuncCall* alloc_func_call(FuncCall fc);
 ASTNode* new_move_func(FuncCall func, VarRef dest);
 DisplayItem* new_display_item_func(FuncCall func);
 
