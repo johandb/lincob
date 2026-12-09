@@ -81,4 +81,4 @@ else
     echo "Gegenereerde C-bestanden bewaard: ${GEN_C_FILES[*]}"
 fi
 
-echo "Succesvol gecompileerd: $OUTPUT_FILE"
+echo "Compiled: $OUTPUT_FILE"

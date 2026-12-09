@@ -15,7 +15,9 @@
 "ACCEPT"            { return ACCEPT; }
 "FOREGROUND-COLOR"  { return FOREGROUND_COLOR; }
 "BACKGROUND-COLOR"  { return BACKGROUND_COLOR; }
+"REVERSE-VIDEO"     { return REVERSE_VIDEO; }
 "BOX"               { return BOX; }
+"HLINE"             { return HLINE; }    
 "WIDTH"             { return WIDTH; }
 "HEIGHT"            { return HEIGHT; }
 

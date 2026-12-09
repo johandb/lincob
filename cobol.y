@@ -85,6 +85,8 @@ static char* next_filler_name(void) {
     struct { 
         int fg; 
         int bg; 
+        int reverse;
+        char rev_var[64];
     } scr_colors;
     WhenBranch *when_branch;
     int occurs_cnt;
@@ -118,7 +120,7 @@ static char* next_filler_name(void) {
 %token INVALID NEXT REWRITE DELETE START
 %token END_WRITE END_REWRITE END_DELETE END_START
 %token SCREEN BLANK COLUMN USING ACCEPT
-%token FOREGROUND_COLOR BACKGROUND_COLOR BOX WIDTH HEIGHT
+%token FOREGROUND_COLOR BACKGROUND_COLOR BOX HLINE WIDTH HEIGHT REVERSE_VIDEO
 %token EVALUATE WHEN OTHER TRUE_KW END_EVALUATE
 %token SPACES_KW ZEROS_KW
 %token OCCURS TIMES VARYING
@@ -166,6 +168,24 @@ id_division:
         fprintf(out, "/* Gegenereerd uit COBOL programma: %s */\n", $6);
         fprintf(out, "#include <stdio.h>\n#include <string.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include <time.h>\n#include <sys/time.h>\n#include \"cobol_btree.h\"\n#include \"cobol_screen.h\"\n#include \"cobol_string.h\"\n\n");
         add_symbol("WS-CRT-STATUS", TYPE_NUM, 4, 0, 0, 0, 0, "9(4)");
+        add_cond88("KEY-ENTER",    "WS-CRT-STATUS", 1, 0,    NULL);
+        add_cond88("KEY-F1",       "WS-CRT-STATUS", 1, 1001, NULL);
+        add_cond88("KEY-F2",       "WS-CRT-STATUS", 1, 1002, NULL);
+        add_cond88("KEY-F3",       "WS-CRT-STATUS", 1, 1003, NULL);
+        add_cond88("KEY-F4",       "WS-CRT-STATUS", 1, 1004, NULL);
+        add_cond88("KEY-F5",       "WS-CRT-STATUS", 1, 1005, NULL);
+        add_cond88("KEY-F6",       "WS-CRT-STATUS", 1, 1006, NULL);
+        add_cond88("KEY-F7",       "WS-CRT-STATUS", 1, 1007, NULL);
+        add_cond88("KEY-F8",       "WS-CRT-STATUS", 1, 1008, NULL);
+        add_cond88("KEY-F9",       "WS-CRT-STATUS", 1, 1009, NULL);
+        add_cond88("KEY-F10",      "WS-CRT-STATUS", 1, 1010, NULL);
+        add_cond88("KEY-F11",      "WS-CRT-STATUS", 1, 1011, NULL);
+        add_cond88("KEY-F12",      "WS-CRT-STATUS", 1, 1012, NULL);
+        add_cond88("KEY-UP",       "WS-CRT-STATUS", 1, 2001, NULL);
+        add_cond88("KEY-DOWN",     "WS-CRT-STATUS", 1, 2002, NULL);
+        add_cond88("KEY-PAGEUP",   "WS-CRT-STATUS", 1, 2003, NULL);
+        add_cond88("KEY-PAGEDOWN", "WS-CRT-STATUS", 1, 2004, NULL);
+        add_cond88("KEY-ESC",      "WS-CRT-STATUS", 1, 2005, NULL);
         free($6);
     }
     ;
@@ -317,9 +337,24 @@ screen_header:
     ;
 
 opt_colors:
-    /* leeg */ { $$.fg = -1; $$.bg = -1; }
-    | opt_colors FOREGROUND_COLOR opt_is NUMBER { $$ = $1; $$.fg = $4; }
-    | opt_colors BACKGROUND_COLOR opt_is NUMBER { $$ = $1; $$.bg = $4; }
+    /* leeg */ {
+        $$.fg = -1; $$.bg = -1; $$.reverse = 0; $$.rev_var[0] = '\0';
+    }
+    | opt_colors FOREGROUND_COLOR opt_is NUMBER {
+        $$ = $1; $$.fg = $4;
+    }
+    | opt_colors BACKGROUND_COLOR opt_is NUMBER {
+        $$ = $1; $$.bg = $4;
+    }
+    | opt_colors REVERSE_VIDEO {
+        $$ = $1; $$.reverse = 1;
+    }
+    | opt_colors REVERSE_VIDEO USING IDENTIFIER {
+        $$ = $1;
+        strncpy($$.rev_var, $4, 63);
+        $$.rev_var[63] = '\0';
+        free($4);
+    }
     ;
 
 screen_item:
@@ -328,15 +363,22 @@ screen_item:
     }
     | NUMBER BOX LINE NUMBER COLUMN NUMBER WIDTH NUMBER HEIGHT NUMBER opt_colors DOT {
         if (current_screen) {
-            fprintf(out, "    { SCR_BOX, %d, %d, %d, %d, 0, %d, %d, NULL, NULL, NULL },\n",
-                    $4, $6, $8, $10, $11.fg, $11.bg);
+            fprintf(out, "    { SCR_BOX, %d, %d, %d, %d, 0, %d, %d, %d, NULL, NULL, NULL, NULL },\n",
+                    $4, $6, $8, $10, $11.fg, $11.bg, $11.reverse);
+            current_screen->item_count++;
+        }
+    }
+    | NUMBER HLINE LINE NUMBER COLUMN NUMBER WIDTH NUMBER opt_colors DOT {
+        if (current_screen) {
+            fprintf(out, "    { SCR_HLINE, %d, %d, %d, %d, 0, %d, %d, 0, NULL, NULL, NULL, NULL },\n",
+                    $4, $6, $8, $9.fg, $9.bg, $9.reverse);
             current_screen->item_count++;
         }
     }
     | NUMBER LINE NUMBER COLUMN NUMBER VALUE STRING_LITERAL opt_colors DOT {
         if (current_screen) {
-            fprintf(out, "    { SCR_LABEL, %d, %d, 0, 0, 0, %d, %d, %s, NULL, NULL },\n",
-                    $3, $5, $8.fg, $8.bg, $7);
+            fprintf(out, "    { SCR_LABEL, %d, %d, 0, 0, 0, %d, %d, %d, NULL, %s, NULL, NULL },\n",
+                    $3, $5, $8.fg, $8.bg, $8.reverse, $7);
             current_screen->item_count++;
         }
         free($7);
@@ -347,28 +389,62 @@ screen_item:
             fprintf(stderr, "Fout op regel %d: Onbekende variabele '%s' in SCREEN SECTION\n", yylineno, $9.name);
             exit(1);
         }
+        Symbol *rs = NULL;
+        if ($11.rev_var[0] != '\0') {
+            rs = find_symbol($11.rev_var);
+            if (!rs || rs->type != TYPE_NUM) {
+                fprintf(stderr, "Fout op regel %d: REVERSE-VIDEO USING variabele '%s' bestaat niet of is geen getal\n", yylineno, $11.rev_var);
+                exit(1);
+            }
+        }
         if (current_screen) {
             if ($10 > 0) {
                 /* Genereer automatisch $10 regels onder elkaar (LINE + i) voor array-elementen */
                 for (int i = 0; i < $10; i++) {
+                    char rev_expr[256] = "NULL";
+                    if (rs) {
+                        if (rs->occurs > 0) {
+                            char base_ref[128];
+                            format_var_ref($11.rev_var, NULL, 1, base_ref);
+                            char *br = strrchr(base_ref, '[');
+                            if (br) *br = '\0';
+                            snprintf(rev_expr, sizeof(rev_expr), "&%s[%d]", base_ref, i);
+                        } else {
+                            char base_ref[128];
+                            format_var_ref($11.rev_var, NULL, 0, base_ref);
+                            snprintf(rev_expr, sizeof(rev_expr), "&%s", base_ref);
+                        }
+                    }
+
+                    char var_base[128];
+                    format_var_ref($9.name, NULL, 1, var_base);
+                    char *vbr = strrchr(var_base, '[');
+                    if (vbr) *vbr = '\0';
+
                     if (s->type == TYPE_STR) {
-                        fprintf(out, "    { SCR_INPUT_STR, %d, %d, %d, 0, 0, %d, %d, NULL, %s[%d], NULL },\n",
-                                $3 + i, $5, s->length, $11.fg, $11.bg, s->c_name, i);
+                        fprintf(out, "    { SCR_INPUT_STR, %d, %d, %d, 0, 0, %d, %d, %d, %s, NULL, %s[%d], NULL },\n",
+                                $3 + i, $5, s->length, $11.fg, $11.bg, $11.reverse, rev_expr, var_base, i);
                     } else {
-                        fprintf(out, "    { SCR_INPUT_NUM, %d, %d, %d, 0, %d, %d, %d, NULL, NULL, &%s[%d] },\n",
-                                $3 + i, $5, s->length, s->scale, $11.fg, $11.bg, s->c_name, i);
+                        fprintf(out, "    { SCR_INPUT_NUM, %d, %d, %d, 0, %d, %d, %d, %d, %s, NULL, NULL, &%s[%d] },\n",
+                                $3 + i, $5, s->length, s->scale, $11.fg, $11.bg, $11.reverse, rev_expr, var_base, i);
                     }
                     current_screen->item_count++;
                 }
             } else {
                 char ref[128];
+                char rev_expr[256] = "NULL";
+                if (rs) {
+                    char base_ref[128];
+                    format_var_ref($11.rev_var, NULL, 0, base_ref);
+                    snprintf(rev_expr, sizeof(rev_expr), "&%s", base_ref);
+                }
                 format_var_ref($9.name, $9.idx_var, $9.idx_num, ref);
                 if (s->type == TYPE_STR) {
-                    fprintf(out, "    { SCR_INPUT_STR, %d, %d, %d, 0, 0, %d, %d, NULL, %s, NULL },\n",
-                            $3, $5, s->length, $11.fg, $11.bg, ref);
+                    fprintf(out, "    { SCR_INPUT_STR, %d, %d, %d, 0, 0, %d, %d, %d, %s, NULL, %s, NULL },\n",
+                            $3, $5, s->length, $11.fg, $11.bg, $11.reverse, rev_expr, ref);
                 } else {
-                    fprintf(out, "    { SCR_INPUT_NUM, %d, %d, %d, 0, %d, %d, %d, NULL, NULL, &%s },\n",
-                            $3, $5, s->length, s->scale, $11.fg, $11.bg, ref);
+                    fprintf(out, "    { SCR_INPUT_NUM, %d, %d, %d, 0, %d, %d, %d, %d, %s, NULL, NULL, &%s },\n",
+                            $3, $5, s->length, s->scale, $11.fg, $11.bg, $11.reverse, rev_expr, ref);
                 }
                 current_screen->item_count++;
             }
@@ -381,28 +457,62 @@ screen_item:
             fprintf(stderr, "Fout op regel %d: Onbekende variabele '%s' in SCREEN SECTION\n", yylineno, $9.name);
             exit(1);
         }
+        Symbol *rs = NULL;
+        if ($11.rev_var[0] != '\0') {
+            rs = find_symbol($11.rev_var);
+            if (!rs || rs->type != TYPE_NUM) {
+                fprintf(stderr, "Fout op regel %d: REVERSE-VIDEO USING variabele '%s' bestaat niet of is geen getal\n", yylineno, $11.rev_var);
+                exit(1);
+            }
+        }
         if (current_screen) {
             if ($10 > 0) {
                 /* Genereer automatisch $10 alleen-lezen regels onder elkaar */
                 for (int i = 0; i < $10; i++) {
+                    char rev_expr[256] = "NULL";
+                    if (rs) {
+                        if (rs->occurs > 0) {
+                            char base_ref[128];
+                            format_var_ref($11.rev_var, NULL, 1, base_ref);
+                            char *br = strrchr(base_ref, '[');
+                            if (br) *br = '\0';
+                            snprintf(rev_expr, sizeof(rev_expr), "&%s[%d]", base_ref, i);
+                        } else {
+                            char base_ref[128];
+                            format_var_ref($11.rev_var, NULL, 0, base_ref);
+                            snprintf(rev_expr, sizeof(rev_expr), "&%s", base_ref);
+                        }
+                    }
+
+                    char var_base[128];
+                    format_var_ref($9.name, NULL, 1, var_base);
+                    char *vbr = strrchr(var_base, '[');
+                    if (vbr) *vbr = '\0';
+
                     if (s->type == TYPE_STR) {
-                        fprintf(out, "    { SCR_OUTPUT_STR, %d, %d, %d, 0, 0, %d, %d, NULL, %s[%d], NULL },\n",
-                                $3 + i, $5, s->length, $11.fg, $11.bg, s->c_name, i);
+                        fprintf(out, "    { SCR_OUTPUT_STR, %d, %d, %d, 0, 0, %d, %d, %d, %s, NULL, %s[%d], NULL },\n",
+                                $3 + i, $5, s->length, $11.fg, $11.bg, $11.reverse, rev_expr, var_base, i);
                     } else {
-                        fprintf(out, "    { SCR_OUTPUT_NUM, %d, %d, %d, 0, %d, %d, %d, NULL, NULL, &%s[%d] },\n",
-                                $3 + i, $5, s->length, s->scale, $11.fg, $11.bg, s->c_name, i);
+                        fprintf(out, "    { SCR_OUTPUT_NUM, %d, %d, %d, 0, %d, %d, %d, %d, %s, NULL, NULL, &%s[%d] },\n",
+                                $3 + i, $5, s->length, s->scale, $11.fg, $11.bg, $11.reverse, rev_expr, var_base, i);
                     }
                     current_screen->item_count++;
                 }
             } else {
                 char ref[128];
+                char rev_expr[256] = "NULL";
+                if (rs) {
+                    char base_ref[128];
+                    format_var_ref($11.rev_var, NULL, 0, base_ref);
+                    snprintf(rev_expr, sizeof(rev_expr), "&%s", base_ref);
+                }
                 format_var_ref($9.name, $9.idx_var, $9.idx_num, ref);
                 if (s->type == TYPE_STR) {
-                    fprintf(out, "    { SCR_OUTPUT_STR, %d, %d, %d, 0, 0, %d, %d, NULL, %s, NULL },\n",
-                            $3, $5, s->length, $11.fg, $11.bg, ref);
+                    fprintf(out, "    { SCR_OUTPUT_STR, %d, %d, %d, 0, 0, %d, %d, %d, %s, NULL, %s, NULL },\n",
+                            $3, $5, s->length, $11.fg, $11.bg, $11.reverse, rev_expr, ref);
                 } else {
-                    fprintf(out, "    { SCR_OUTPUT_NUM, %d, %d, %d, 0, %d, %d, %d, NULL, NULL, &%s },\n",
-                            $3, $5, s->length, s->scale, $11.fg, $11.bg, ref);
+                    fprintf(out, "    { SCR_OUTPUT_NUM, %d, %d, %d, 0, %d, %d, %d, %d, %s, NULL, NULL, &%s },\n",
+                            $3, $5, s->length, s->scale, $11.fg, $11.bg, $11.reverse, rev_expr, ref);
                 }
                 current_screen->item_count++;
             }
