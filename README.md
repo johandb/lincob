@@ -20,6 +20,82 @@
 - **`LINE SEQUENTIAL` Files**: Fixed-width record reading and writing (`OPEN INPUT/OUTPUT/EXTEND`, `READ ... AT END`, `WRITE`, `CLOSE`) with `FILE STATUS` tracking.
 - **`INDEXED` Files**: Built-in B-Tree engine (`cobol_btree.c`) supporting `SEQUENTIAL`, `RANDOM`, and `DYNAMIC` access modes (`WRITE`, `REWRITE`, `DELETE`, `READ`, `READ NEXT`, `START` with `=`, `>`, `>=`, and `INVALID KEY`).
 
+## Screen Section & Interactive Overview Screens
+
+`lincob` supports building responsive, flicker-free terminal interfaces directly in COBOL without external screen generators. Using `OCCURS` on `FROM` fields combined with `REVERSE-VIDEO USING`, you can build scrollable record browsers with row highlighting, pagination, and detail drill-downs.
+
+![Customer Overview Screen](docs/customer_overview.png)
+
+### Built-in Keyboard Status & Condition Names
+
+`WS-CRT-STATUS` (`PIC 9(4)`) is automatically registered by the compiler along with ready-to-use Level-88 condition names:
+
+| Condition Name | `WS-CRT-STATUS` | Key |
+| :--- | :---: | :--- |
+| `KEY-ENTER` | `0` | Enter |
+| `KEY-F1` .. `KEY-F12` | `1001` .. `1012` | Function keys F1–F12 |
+| `KEY-UP` | `2001` | Up Arrow |
+| `KEY-DOWN` | `2002` | Down Arrow |
+| `KEY-PAGEUP` | `2003` | Page Up |
+| `KEY-PAGEDOWN` | `2004` | Page Down |
+| `KEY-ESC` | `2005` | Escape |
+
+### Example: Scrollable Overview Screen with Reverse Selection
+
+```cobol
+       SCREEN SECTION.
+       01  OVERZICHT-SCHERM.
+           05  BLANK SCREEN.
+           05  BOX LINE 1 COLUMN 2 WIDTH 78 HEIGHT 24
+               FOREGROUND-COLOR 6.
+           05  LINE 2 COLUMN 4 VALUE "CUSTOMER VIEW"
+               FOREGROUND-COLOR 3.
+           05  LINE 2 COLUMN 56 VALUE "Total:"
+               FOREGROUND-COLOR 7.
+           05  LINE 2 COLUMN 64 PIC 9(4) FROM WS-TOTAAL-RECORDS
+               FOREGROUND-COLOR 6.
+           05  LINE 3 COLUMN 4
+               VALUE "Cust #   Name                           City                 Amount   St"
+               FOREGROUND-COLOR 6.
+           05  LINE 4 COLUMN 4 PIC 9(08) FROM WS-S-ID(1) OCCURS 20
+               FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
+           05  LINE 4 COLUMN 13 PIC X(30) FROM WS-S-NAAM(1) OCCURS 20
+               FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
+           05  LINE 4 COLUMN 44 PIC X(20) FROM WS-S-PLAATS(1) OCCURS 20
+               FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
+           05  LINE 4 COLUMN 65 PIC S9(07)V99 FROM WS-S-SALDO(1) OCCURS 20
+               FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
+           05  LINE 4 COLUMN 77 PIC X(01) FROM WS-S-STATUS(1) OCCURS 20
+               FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
+           05  LINE 24 COLUMN 4
+               VALUE "UP/DOWN = Line | PgUp/PgDn = Page | ENTER = Detail | ESC = Stop"
+               FOREGROUND-COLOR 6.
+```
+
+In the `PROCEDURE DIVISION`, navigation can be handled cleanly using the built-in Level-88 condition names:
+
+```cobol
+           PERFORM UNTIL KEY-ESC
+               PERFORM VUL-SCHERM-VENSTER
+               DISPLAY OVERZICHT-SCHERM
+               ACCEPT OVERZICHT-SCHERM
+
+               EVALUATE TRUE
+                   WHEN KEY-UP
+                       PERFORM GA-OMHOOG
+                   WHEN KEY-DOWN
+                       PERFORM GA-OMLAAG
+                   WHEN KEY-PAGEUP
+                       PERFORM PAGINA-OMHOOG
+                   WHEN KEY-PAGEDOWN
+                       PERFORM PAGINA-OMLAAG
+                   WHEN KEY-ENTER
+                       PERFORM TOON-KLANT-DETAILS
+                       SET KEY-ENTER TO TRUE
+               END-EVALUATE
+           END-PERFORM.
+```
+
 ### Terminal UI, Strings & Subprograms
 - **`SCREEN SECTION`**: Full terminal forms powered by `ncurses` (`cobol_screen.c`) supporting `BLANK SCREEN`, `BOX`, labels, colored fields (`FOREGROUND-COLOR` / `BACKGROUND-COLOR`), `USING` (input), and `FROM` (output).
 - **Aligned Console Output**: `DISPLAY` automatically pads alphanumeric fields to their `PIC` width and right-aligns signed decimal numbers into clean columns.

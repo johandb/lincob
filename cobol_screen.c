@@ -162,7 +162,7 @@ void cob_screen_close(void) {
 
 void cob_screen_display(ScreenField *fields, int count, int blank_screen) {
     ensure_screen_init();
-    if (blank_screen) clear();
+    if (blank_screen) erase();
 
     char fmt_buf[128];
     for (int i = 0; i < count; i++) {
@@ -186,7 +186,7 @@ void cob_screen_display(ScreenField *fields, int count, int blank_screen) {
             mvprintw(f->line - 1, f->col - 1, "%-*s", disp_width, f->str_ptr);
         } else if ((f->type == SCR_INPUT_NUM || f->type == SCR_OUTPUT_NUM) && f->num_ptr) {
             format_scaled_num(*(f->num_ptr), f->len, f->scale, fmt_buf, sizeof(fmt_buf));
-            mvprintw(f->line - 1, f->col - 1, "%-*s", disp_width, fmt_buf);
+            mvprintw(f->line - 1, f->col - 1, "%*s", disp_width, fmt_buf);
         }
 
         if (attr) attroff(attr);
@@ -205,6 +205,7 @@ void cob_screen_accept(ScreenField *fields, int count) {
         }
     }
     if (num_inputs == 0) {
+        curs_set(0);
         int ch = getch();
         if (ch == 27) {
             ws_crt_status = 2005;
@@ -223,6 +224,7 @@ void cob_screen_accept(ScreenField *fields, int count) {
         }
         return;
     }
+    curs_set(1);
 
     int cur = 0;
     char buf[256];

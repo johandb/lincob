@@ -61,7 +61,7 @@
        HOOFD-ROUTINE.
            PERFORM VUL-100-RECORDS.
 
-                      PERFORM UNTIL KEY-ESC
+               PERFORM UNTIL KEY-ESC
                PERFORM VUL-SCHERM-VENSTER
                DISPLAY OVERZICHT-SCHERM
                ACCEPT OVERZICHT-SCHERM
