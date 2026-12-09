@@ -11,8 +11,8 @@
 
        01 WS-PRIJS-TEKST       PIC X(10) VALUE "  125.50  ".
        01 WS-LENGTE            PIC 9(3)  VALUE 0.
-       01 WS-BEDRAG-EXCL       PIC 9(5)V99 VALUE 0.
-       01 WS-BEDRAG-INCL       PIC 9(5)V99 VALUE 0.
+       01 WS-BEDRAG-EXCL       PIC 9(6)V99 VALUE 0.
+       01 WS-BEDRAG-INCL       PIC SZ(4)9V99 VALUE 0.
 
        PROCEDURE DIVISION.
            DISPLAY "=== START TEST INTRINSIEKE FUNCTIES ===".
@@ -44,6 +44,8 @@
            COMPUTE WS-BEDRAG-EXCL = FUNCTION NUMVAL(WS-PRIJS-TEKST).
            COMPUTE WS-BEDRAG-INCL = FUNCTION NUMVAL(WS-PRIJS-TEKST) * 1.21.
            DISPLAY "Bedrag excl. BTW    : " WS-BEDRAG-EXCL.
+           DISPLAY "Bedrag incl. 21% BTW: " WS-BEDRAG-INCL.
+           MOVE -123.65 TO WS-BEDRAG-INCL.
            DISPLAY "Bedrag incl. 21% BTW: " WS-BEDRAG-INCL.
 
            DISPLAY "=== EINDE TEST ===".
