@@ -24,7 +24,7 @@
 
 `lincob` supports building responsive, flicker-free terminal interfaces directly in COBOL without external screen generators. Using `OCCURS` on `FROM` fields combined with `REVERSE-VIDEO USING`, you can build scrollable record browsers with row highlighting, pagination, and detail drill-downs.
 
-![Customer Overview Screen](docs/customer_overview.png)
+![Customer Overview Screen](docs/overview.png)
 
 ### Built-in Keyboard Status & Condition Names
 
