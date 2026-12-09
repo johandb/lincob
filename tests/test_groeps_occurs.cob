@@ -72,6 +72,7 @@
            MOVE 1        TO ART-AANTAL(3).
            MOVE 99.00    TO ART-PRIJS(3).
 
+
       * Wis regel 3 om INITIALIZE op één groepsrij te testen
            INITIALIZE FACTUUR-REGEL(3).
 
