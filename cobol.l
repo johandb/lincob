@@ -148,6 +148,8 @@
 "END-STRING"        { return END_STRING; }
 "END-UNSTRING"      { return END_UNSTRING; }
 
+"FUNCTION"          { return FUNCTION_KW; }
+
 ">="                { return GE; }
 "<="                { return LE; }
 "<>"|"!="           { return NE; }

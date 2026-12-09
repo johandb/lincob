@@ -59,6 +59,33 @@ static void format_str_source(VarRef ref, char *out_buf, size_t out_sz) {
     snprintf(out_buf, out_sz, "cob_substr_read(%s, %d, %s, %s)", base, s->length, start_e, len_e);
 }
 
+static void format_func_call(FuncCall fc, char *out_buf, size_t out_sz) {
+    if (strcasecmp(fc.func_name, "CURRENT-DATE") == 0) {
+        snprintf(out_buf, out_sz, "cob_func_current_date()");
+        return;
+    }
+
+    char arg_expr[512] = "\"\"";
+    if (fc.has_arg) {
+        if (fc.arg_is_lit) {
+            snprintf(arg_expr, sizeof(arg_expr), "%s", fc.arg_str);
+        } else {
+            format_str_source(fc.arg_ref, arg_expr, sizeof(arg_expr));
+        }
+    }
+
+    if (strcasecmp(fc.func_name, "UPPER-CASE") == 0) {
+        snprintf(out_buf, out_sz, "cob_func_upper_case(%s)", arg_expr);
+    } else if (strcasecmp(fc.func_name, "LOWER-CASE") == 0) {
+        snprintf(out_buf, out_sz, "cob_func_lower_case(%s)", arg_expr);
+    } else if (strcasecmp(fc.func_name, "TRIM") == 0) {
+        snprintf(out_buf, out_sz, "cob_func_trim(%s)", arg_expr);
+    } else {
+        fprintf(stderr, "Fout: Onbekende tekstfunctie 'FUNCTION %s'\n", fc.func_name);
+        exit(1);
+    }
+}
+
 VarRef make_var_ref(const char *name, const char *idx_var, int idx_num) {
     VarRef r;
     memset(&r, 0, sizeof(VarRef));
@@ -530,7 +557,9 @@ static void gen_status_branch(FILE *out, int indent, const char *status_expr, co
 static int get_expr_max_scale(ExprNode *e) {
     if (!e) return 0;
     switch (e->type) {
-        case EXPR_NUM: return 0;
+        case EXPR_NUM:
+        case EXPR_FUNC_LEN:
+            return 0;
         case EXPR_DEC: {
             char *dot = strchr(e->data.dec_str, '.');
             return dot ? (int)strlen(dot + 1) : 0;
@@ -539,6 +568,8 @@ static int get_expr_max_scale(ExprNode *e) {
             Symbol *s = find_symbol(e->data.var_ref.name);
             return s ? s->scale : 0;
         }
+        case EXPR_FUNC_NUMVAL:
+            return 2;
         case EXPR_BINOP: {
             int l = get_expr_max_scale(e->data.binop.left);
             int r = get_expr_max_scale(e->data.binop.right);
@@ -569,22 +600,28 @@ static void gen_display_symbol(Symbol *s, VarRef ref_override, int has_index, FI
 
     if (s->type == TYPE_NUM) {
         if (s->is_edited) {
-            int int_width = s->length - s->scale;
+            int int_width = (s->length - s->scale) + (s->is_signed ? 1 : 0);
             if (int_width < 1) int_width = 1;
             if (s->scale > 0) {
                 long long div = pow10_int(s->scale);
-                fprintf(out, "printf(\"%%*lld.%%0%dlld\", %d, %s / %lldLL, llabs(%s %% %lldLL));\n",
-                        s->scale, int_width, ref, div, ref, div);
+                fprintf(out, "{ char _num_buf[64]; snprintf(_num_buf, sizeof(_num_buf), \"%%s%%lld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL)); printf(\"%%%ds.%%0%dlld\", _num_buf, llabs(%s %% %lldLL)); }\n",
+                        ref, ref, div, int_width, s->scale, ref, div);
             } else {
-                fprintf(out, "printf(\"%%*lld\", %d, %s);\n", int_width, ref);
+                fprintf(out, "{ char _num_buf[64]; snprintf(_num_buf, sizeof(_num_buf), \"%%s%%lld\", (%s < 0 ? \"-\" : \"\"), llabs(%s)); printf(\"%%%ds\", _num_buf); }\n",
+                        ref, ref, int_width);
             }
         } else {
             if (s->scale > 0) {
                 long long div = pow10_int(s->scale);
-                int int_width = (s->length - s->scale) + (s->is_signed ? 1 : 0);
-                if (int_width < 1) int_width = 1;
-                fprintf(out, "{ char _num_buf[64]; snprintf(_num_buf, sizeof(_num_buf), \"%%s%%lld\", (%s < 0 ? \"-\" : \"\"), llabs(%s / %lldLL)); printf(\"%%%ds.%%0%dlld\", _num_buf, llabs(%s %% %lldLL)); }\n",
-                        ref, ref, div, int_width, s->scale, ref, div);
+                int int_digits = s->length - s->scale;
+                if (int_digits < 1) int_digits = 1;
+                if (s->is_signed) {
+                    fprintf(out, "printf(\"%%c%%0%dlld.%%0%dlld\", (%s < 0 ? '-' : '+'), llabs(%s / %lldLL), llabs(%s %% %lldLL));\n",
+                            int_digits, s->scale, ref, ref, div, ref, div);
+                } else {
+                    fprintf(out, "printf(\"%%0%dlld.%%0%dlld\", %s / %lldLL, llabs(%s %% %lldLL));\n",
+                            int_digits, s->scale, ref, div, ref, div);
+                }
             } else {
                 fprintf(out, "printf(\"%%0%dlld\", %s);\n", s->length, ref);
             }
@@ -627,6 +664,33 @@ static void gen_expr(ExprNode *e, FILE *out, int target_scale) {
             }
             break;
         }
+        case EXPR_FUNC_LEN: {
+            long long len = 0;
+            if (e->data.func_arg.is_lit) {
+                /* Trek de 2 aanhalingstekens af van de string literal */
+                len = (long long)strlen(e->data.func_arg.lit_str) - 2;
+                if (len < 0) len = 0;
+            } else {
+                Symbol *s = find_symbol(e->data.func_arg.var_ref.name);
+                if (!s) {
+                    fprintf(stderr, "Fout: Onbekende variabele '%s' in FUNCTION LENGTH\n", e->data.func_arg.var_ref.name);
+                    exit(1);
+                }
+                len = (long long)s->length;
+            }
+            fprintf(out, "%lldLL", len * pow10_int(target_scale));
+            break;
+        }
+        case EXPR_FUNC_NUMVAL: {
+            if (e->data.func_arg.is_lit) {
+                fprintf(out, "cob_func_numval(%s, %d)", e->data.func_arg.lit_str, target_scale);
+            } else {
+                char sref[512];
+                format_str_source(e->data.func_arg.var_ref, sref, sizeof(sref));
+                fprintf(out, "cob_func_numval(%s, %d)", sref, target_scale);
+            }
+            break;
+        }
         case EXPR_BINOP: {
             long long factor = pow10_int(target_scale);
             if (e->data.binop.op == '*' && target_scale > 0) {
@@ -662,8 +726,12 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     if (it != node->data.display_list.items) {
                         print_indent(out, indent);
                     }
-                    if (it->is_literal) {
+                    if (it->is_literal == 1) {
                         fprintf(out, "printf(\"%%s\", %s);\n", it->str_val);
+                    } else if (it->is_literal == 2) {
+                        char fexpr[512];
+                        format_func_call(it->func_call, fexpr, sizeof(fexpr));
+                        fprintf(out, "printf(\"%%s\", %s);\n", fexpr);
                     } else {
                         Symbol *s = find_symbol(it->var_ref.name);
                         if (!s) {
@@ -747,6 +815,30 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 }
                 fprintf(out, "cob_screen_accept(%s, %d);\n",
                         scr->c_name, scr->item_count);
+                break;
+            }
+
+            case NODE_MOVE_FUNC: {
+                Symbol *dst = find_symbol(node->data.move_func.dest.name);
+                char ref[128], fexpr[512];
+                format_var_ref(node->data.move_func.dest.name,
+                               node->data.move_func.dest.idx_var,
+                               node->data.move_func.dest.idx_num, ref);
+                format_func_call(node->data.move_func.func, fexpr, sizeof(fexpr));
+
+                if (node->data.move_func.dest.has_refmod) {
+                    char start_e[128], len_e[128];
+                    get_refmod_args(node->data.move_func.dest, start_e, sizeof(start_e), len_e, sizeof(len_e));
+                    fprintf(out, "cob_substr_write(%s, %d, %s, %s, %s);\n",
+                            ref, dst->length, start_e, len_e, fexpr);
+                } else if (dst && dst->is_linkage) {
+                    fprintf(out, "snprintf(%s, %d, \"%%s\", %s);\n",
+                            ref, dst->length + 1, fexpr);
+                } else {
+                    fprintf(out, "snprintf(%s, sizeof(%s), \"%%s\", %s);\n",
+                            ref, ref, fexpr);
+                }
+                gen_sync_redefines(node->data.move_func.dest.name, out, indent);
                 break;
             }
 
@@ -2254,4 +2346,49 @@ ASTNode* new_search(const char *table_name, ASTNode *at_end_b, WhenBranch *when_
     n->data.search_stmt.at_end_branch = at_end_b;
     n->data.search_stmt.when_branches = when_branches;
     return n;
+}
+
+ExprNode* new_expr_func_len(int is_lit, char *lit_str, VarRef ref) {
+    ExprNode *e = calloc(1, sizeof(ExprNode));
+    e->type = EXPR_FUNC_LEN;
+    e->data.func_arg.is_lit = is_lit;
+    e->data.func_arg.lit_str = lit_str;
+    e->data.func_arg.var_ref = ref;
+    return e;
+}
+
+ExprNode* new_expr_func_numval(int is_lit, char *lit_str, VarRef ref) {
+    ExprNode *e = calloc(1, sizeof(ExprNode));
+    e->type = EXPR_FUNC_NUMVAL;
+    e->data.func_arg.is_lit = is_lit;
+    e->data.func_arg.lit_str = lit_str;
+    e->data.func_arg.var_ref = ref;
+    return e;
+}
+
+FuncCall make_func_call(const char *name, int has_arg, int arg_is_lit, char *arg_str, VarRef arg_ref) {
+    FuncCall fc;
+    memset(&fc, 0, sizeof(FuncCall));
+    strncpy(fc.func_name, name, 63);
+    fc.func_name[63] = '\0';
+    fc.has_arg = has_arg;
+    fc.arg_is_lit = arg_is_lit;
+    fc.arg_str = arg_str;
+    fc.arg_ref = arg_ref;
+    return fc;
+}
+
+ASTNode* new_move_func(FuncCall func, VarRef dest) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_MOVE_FUNC;
+    n->data.move_func.func = func;
+    n->data.move_func.dest = dest;
+    return n;
+}
+
+DisplayItem* new_display_item_func(FuncCall func) {
+    DisplayItem *item = calloc(1, sizeof(DisplayItem));
+    item->is_literal = 2;
+    item->func_call = func;
+    return item;
 }

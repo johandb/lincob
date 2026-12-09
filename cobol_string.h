@@ -26,4 +26,10 @@ void cob_inspect_replacing(char *str, size_t buf_size, int mode, const char *fro
 const char* cob_substr_read(const char *src, int max_len, long long start, long long len);
 void cob_substr_write(char *dest, int max_len, long long start, long long len, const char *val);
 
+const char* cob_func_current_date(void);
+const char* cob_func_upper_case(const char *src);
+const char* cob_func_lower_case(const char *src);
+const char* cob_func_trim(const char *src);
+long long cob_func_numval(const char *src, int target_scale);
+
 #endif

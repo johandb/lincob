@@ -122,6 +122,7 @@ static char* next_filler_name(void) {
         int dtype; 
         char *dstr; 
     } str_delim;
+    FuncCall func_call;
 }
 
 %token ENVIRONMENT INPUT_OUTPUT FILE_CONTROL SELECT ASSIGN ORGANIZATION IS LINE SEQUENTIAL
@@ -149,6 +150,7 @@ static char* next_filler_name(void) {
 %token LINKAGE CALL REFERENCE CONTENT EXIT_KW PROGRAM_KW GOBACK
 %token DATE_KW YYYYMMDD_KW TIME_KW DAY_OF_WEEK_KW
 %token SEARCH END_SEARCH UP DOWN
+%token FUNCTION_KW
 
 %left OR
 %left AND
@@ -176,6 +178,8 @@ static char* next_filler_name(void) {
 %type <when_branch> search_whens search_when
 %type <node> opt_search_at_end
 %type <str> refmod_arg
+%type <func_call> func_call
+
 %%
 
 program:
@@ -658,6 +662,23 @@ working_storage:
 var_declarations:
     /* leeg */
     | var_declarations var_decl
+    ;
+
+func_call:
+    FUNCTION_KW IDENTIFIER {
+        VarRef empty = {0};
+        $$ = make_func_call($2, 0, 0, NULL, empty);
+        free($2);
+    }
+    | FUNCTION_KW IDENTIFIER LPAREN STRING_LITERAL RPAREN {
+        VarRef empty = {0};
+        $$ = make_func_call($2, 1, 1, $4, empty);
+        free($2);
+    }
+    | FUNCTION_KW IDENTIFIER LPAREN var_ref RPAREN {
+        $$ = make_func_call($2, 1, 0, NULL, $4);
+        free($2);
+    }
     ;
 
 opt_occurs:
@@ -1177,7 +1198,7 @@ condition:
 
 stmt_core:
     DISPLAY display_items opt_no_advancing {
-        if ($2 && $2->next == NULL && !$2->is_literal &&
+        if ($2 && $2->next == NULL && $2->is_literal == 0 &&
             $2->var_ref.idx_num == 0 && $2->var_ref.idx_var[0] == '\0' &&
             find_screen($2->var_ref.name) != NULL) {
             $$ = new_display_screen($2->var_ref.name);
@@ -1284,6 +1305,14 @@ stmt_core:
             exit(1);
         }
         $$ = new_move_str($4, $2);
+    }
+    | MOVE func_call TO var_ref {
+        Symbol *s = find_symbol($4.name);
+        if (!s || s->type != TYPE_STR) {
+            fprintf(stderr, "Fout op regel %d: Kan tekstfunctie niet plaatsen in '%s'\n", yylineno, $4.name);
+            exit(1);
+        }
+        $$ = new_move_func($2, $4);
     }
     | MOVE SPACES_KW TO var_ref {
         Symbol *s = find_symbol($4.name);
@@ -1619,6 +1648,9 @@ display_item:
     | var_ref {
         $$ = new_display_item_var($1);
     }
+    | func_call {
+        $$ = new_display_item_func($1);
+    }    
     ;
 
 inspect_mode:
@@ -1691,6 +1723,19 @@ expr:
     }
     | LPAREN expr RPAREN {
         $$ = $2;
+    }
+    | FUNCTION_KW IDENTIFIER LPAREN STRING_LITERAL RPAREN {
+        VarRef empty = {0};
+        if (strcasecmp($2, "LENGTH") == 0) $$ = new_expr_func_len(1, $4, empty);
+        else if (strcasecmp($2, "NUMVAL") == 0) $$ = new_expr_func_numval(1, $4, empty);
+        else { fprintf(stderr, "Fout op regel %d: Onbekende numerieke functie '%s'\n", yylineno, $2); exit(1); }
+        free($2);
+    }
+    | FUNCTION_KW IDENTIFIER LPAREN var_ref RPAREN {
+        if (strcasecmp($2, "LENGTH") == 0) $$ = new_expr_func_len(0, NULL, $4);
+        else if (strcasecmp($2, "NUMVAL") == 0) $$ = new_expr_func_numval(0, NULL, $4);
+        else { fprintf(stderr, "Fout op regel %d: Onbekende numerieke functie '%s'\n", yylineno, $2); exit(1); }
+        free($2);
     }
     ;
 

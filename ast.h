@@ -20,7 +20,9 @@ typedef enum {
     EXPR_NUM,
     EXPR_DEC,
     EXPR_VAR,
-    EXPR_BINOP
+    EXPR_BINOP,
+    EXPR_FUNC_LEN,
+    EXPR_FUNC_NUMVAL
 } ExprType;
 
 typedef struct ExprNode {
@@ -34,6 +36,11 @@ typedef struct ExprNode {
             struct ExprNode *left;
             struct ExprNode *right;
         } binop;
+        struct {
+            int is_lit;
+            char *lit_str;
+            VarRef var_ref;
+        } func_arg;
     } data;
 } ExprNode;
 
@@ -85,6 +92,7 @@ typedef enum {
     NODE_EXIT_PROGRAM,
     NODE_ACCEPT_DATETIME,
     NODE_SEARCH,
+    NODE_MOVE_FUNC,
 } NodeType;
 
 /* 4. Voorwaarden voor IF, PERFORM UNTIL en EVALUATE */
@@ -153,10 +161,19 @@ typedef struct CallArg {
     struct CallArg *next;
 } CallArg;
 
+typedef struct {
+    char func_name[64];
+    int has_arg;
+    int arg_is_lit;
+    char *arg_str;
+    VarRef arg_ref;
+} FuncCall;
+
 typedef struct DisplayItem {
-    int is_literal;         /* 1 = string literal, 0 = var_ref */
+    int is_literal;         /* 1 = string literal, 0 = var_ref, 2 = func_call */
     char *str_val;
     VarRef var_ref;
+    FuncCall func_call;
     struct DisplayItem *next;
 } DisplayItem;
 
@@ -287,6 +304,10 @@ typedef struct ASTNode {
             struct ASTNode *at_end_branch;
             WhenBranch *when_branches;
         } search_stmt;
+        struct { 
+            FuncCall func; 
+            VarRef dest; 
+        } move_func;
     } data;
 } ASTNode;
 
@@ -383,5 +404,11 @@ ASTNode* new_perform_times_inline(int is_var, int count_num, VarRef count_var, A
 ASTNode* new_perform_times_para(const char *para_name, int is_var, int count_num, VarRef count_var);
 
 ASTNode* new_search(const char *table_name, ASTNode *at_end_b, WhenBranch *when_branches);
+
+ExprNode* new_expr_func_len(int is_lit, char *lit_str, VarRef ref);
+ExprNode* new_expr_func_numval(int is_lit, char *lit_str, VarRef ref);
+FuncCall make_func_call(const char *name, int has_arg, int arg_is_lit, char *arg_str, VarRef arg_ref);
+ASTNode* new_move_func(FuncCall func, VarRef dest);
+DisplayItem* new_display_item_func(FuncCall func);
 
 #endif
