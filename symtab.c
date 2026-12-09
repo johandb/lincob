@@ -94,6 +94,8 @@ void format_var_ref(const char *var_name, const char *idx_var, int idx_num, char
         snprintf(out_buf, 128, "%.127s", var_name);
         return;
     }
+
+    char idx_part[72] = "";
     if (idx_var && idx_var[0] != '\0') {
         Symbol *idx_s = find_symbol(idx_var);
         char idx_expr[64];
@@ -102,9 +104,24 @@ void format_var_ref(const char *var_name, const char *idx_var, int idx_num, char
         } else {
             snprintf(idx_expr, sizeof(idx_expr), "%s", idx_var);
         }
-        snprintf(out_buf, 128, "%.58s[(%.58s) - 1]", s->c_name, idx_expr);
+        snprintf(idx_part, sizeof(idx_part), "[(%.58s) - 1]", idx_expr);
     } else if (idx_num > 0) {
-        snprintf(out_buf, 128, "%.63s[%d]", s->c_name, idx_num - 1);
+        snprintf(idx_part, sizeof(idx_part), "[%d]", idx_num - 1);
+    }
+
+    /* Controleer of een ouder-groep een OCCURS heeft (bijv. 05 REGEL OCCURS 10 -> 10 VELD) */
+    if (s->occurs == 0 && s->parent_record[0] != '\0') {
+        Symbol *p = find_symbol(s->parent_record);
+        if (p && p->occurs > 0) {
+            char leaf_c[64];
+            to_c_name(s->cobol_name, leaf_c);
+            snprintf(out_buf, 128, "%.60s%.32s.%.32s", p->c_name, idx_part, leaf_c);
+            return;
+        }
+    }
+
+    if (idx_part[0] != '\0') {
+        snprintf(out_buf, 128, "%.60s%.64s", s->c_name, idx_part);
     } else {
         if (s->type == TYPE_NUM && s->is_linkage) {
             snprintf(out_buf, 128, "(*%s)", s->c_name);
@@ -174,10 +191,9 @@ void set_symbol_parent(const char *child_name, const char *parent_name) {
         child->parent_record[63] = '\0';
         parent->is_group = 1;
 
-        char p_c[64], c_c[64];
-        to_c_name(parent->cobol_name, p_c);
+        char c_c[64];
         to_c_name(child->cobol_name, c_c);
-        snprintf(child->c_name, 64, "%.30s.%.30s", p_c, c_c);
+        snprintf(child->c_name, 64, "%.31s.%.31s", parent->c_name, c_c);
     }
 }
 

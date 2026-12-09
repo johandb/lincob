@@ -754,8 +754,11 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 Symbol *src = find_symbol(node->data.move_var.src.name);
                 Symbol *dest = find_symbol(node->data.move_var.dest.name);
                 if (src->is_group && dest->is_group) {
+                    char src_g[128], dest_g[128];
+                    format_var_ref(node->data.move_var.src.name, node->data.move_var.src.idx_var, node->data.move_var.src.idx_num, src_g);
+                    format_var_ref(node->data.move_var.dest.name, node->data.move_var.dest.idx_var, node->data.move_var.dest.idx_num, dest_g);
                     fprintf(out, "memcpy(&%s, &%s, sizeof(%s) < sizeof(%s) ? sizeof(%s) : sizeof(%s));\n",
-                            dest->c_name, src->c_name, dest->c_name, src->c_name, dest->c_name, src->c_name);
+                            dest_g, src_g, dest_g, src_g, dest_g, src_g);
                     break;
                 }
                 char src_ref[128], dest_ref[128];
@@ -2074,6 +2077,16 @@ static void gen_init_symbol(Symbol *s, VarRef ref_override, int has_index, FILE 
     }
 
     if (s->is_group) {
+        if (s->occurs > 0 && has_index) {
+            char gref[128];
+            format_var_ref(ref_override.name, ref_override.idx_var, ref_override.idx_num, gref);
+            fprintf(out, "memset(&%s, 0, sizeof(%s));\n", gref, gref);
+            return;
+        }
+        if (s->occurs > 0 && !has_index) {
+            fprintf(out, "memset(%s, 0, sizeof(%s));\n", s->c_name, s->c_name);
+            return;
+        }
         Symbol *fields[64];
         int n_fields = get_record_fields(s->cobol_name, fields, 64);
         int printed = 0;

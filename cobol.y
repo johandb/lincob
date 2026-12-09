@@ -19,17 +19,38 @@ void yyerror(const char *s);
 FILE *out;
 char current_01_record[64] = "";
 char struct_init_buf[2048] = "";
+char current_sub_group[64] = "";
+int current_sub_level = 0;
 int struct_init_count = 0;
 int parse_failed = 0;
 char last_declared_var[64] = "";
 
 ScreenEntry *current_screen = NULL;
 
+static void flush_sub_group(void) {
+    if (current_sub_group[0] != '\0') {
+        Symbol *sg = find_symbol(current_sub_group);
+        char sub_c[64];
+        to_c_name(current_sub_group, sub_c);
+        if (sg && sg->occurs > 0) {
+            fprintf(out, "    } %s[%d];\n", sub_c, sg->occurs);
+        } else {
+            fprintf(out, "    } %s;\n", sub_c);
+        }
+        current_sub_group[0] = '\0';
+        current_sub_level = 0;
+    }
+}
+
 static void flush_current_01_record(void) {
+    flush_sub_group();
     if (current_01_record[0] != '\0') {
+        Symbol *rec = find_symbol(current_01_record);
         char prev_c[64];
         to_c_name(current_01_record, prev_c);
-        if (struct_init_count > 0) {
+        if (rec && rec->occurs > 0) {
+            fprintf(out, "} %s[%d];\n", prev_c, rec->occurs);
+        } else if (struct_init_count > 0) {
             fprintf(out, "} %s = { %s };\n", prev_c, struct_init_buf);
         } else {
             fprintf(out, "} %s;\n", prev_c);
@@ -138,7 +159,7 @@ static char* next_filler_name(void) {
 %type <node> top_statements plain_statements plain_statement paragraphs paragraph inner_statements stmt_core
 %type <cond> condition
 %type <simple_cond> simple_condition
-%type <var_attrs> var_clauses
+%type <var_attrs> var_clauses group_clauses
 %type <file_opts> file_clauses
 %type <num> opt_access_mode start_op opt_sign
 %type <str> rel_op opt_record_kw field_name opt_redefines
@@ -155,7 +176,6 @@ static char* next_filler_name(void) {
 %type <when_branch> search_whens search_when
 %type <node> opt_search_at_end
 %type <str> refmod_arg
-
 %%
 
 program:
@@ -651,6 +671,24 @@ opt_redefines:
     | REDEFINES IDENTIFIER    { $$ = $2; }
     ;
 
+group_clauses:
+    /* leeg */ {
+        memset(&$$, 0, sizeof($$));
+    }
+    | group_clauses OCCURS NUMBER TIMES {
+        $$ = $1;
+        $$.occurs_cnt = $3;
+    }
+    | group_clauses OCCURS NUMBER {
+        $$ = $1;
+        $$.occurs_cnt = $3;
+    }
+    | group_clauses INDEXED opt_by IDENTIFIER {
+        $$ = $1;
+        $$.idx_var = $4;
+    }
+    ;
+
 var_clauses:
     /* leeg */ {
         memset(&$$, 0, sizeof($$));
@@ -698,22 +736,67 @@ var_clauses:
     ;
 
 var_decl:
-    NUMBER field_name opt_redefines DOT {
-        flush_current_01_record();
-        add_symbol($2, TYPE_STR, 0, 0, 0, 0, 0, "");
-        if ($3) {
-            set_symbol_redefines($2, $3);
-            free($3);
+    NUMBER field_name opt_redefines group_clauses DOT {
+        if ($1 == 1) {
+            flush_current_01_record();
+            if ($4.idx_var) {
+                char idx_c[64];
+                to_c_name($4.idx_var, idx_c);
+                add_symbol($4.idx_var, TYPE_NUM, 4, 0, 0, 0, 1, "S9(4)");
+                fprintf(out, "long long %s = 1LL;\n", idx_c);
+            }
+            add_symbol($2, TYPE_STR, 0, 0, 0, 0, 0, "");
+            if ($3) {
+                set_symbol_redefines($2, $3);
+                free($3);
+            }
+            if ($4.occurs_cnt > 0) {
+                set_symbol_occurs($2, $4.occurs_cnt);
+            }
+            if ($4.idx_var) {
+                set_symbol_index_var($2, $4.idx_var);
+                free($4.idx_var);
+            }
+            strncpy(current_01_record, $2, 63);
+            current_01_record[63] = '\0';
+            fprintf(out, "struct {\n");
+        } else {
+            flush_sub_group();
+            add_symbol($2, TYPE_STR, 0, 0, 0, 0, 0, "");
+            if ($3) {
+                set_symbol_redefines($2, $3);
+                free($3);
+            }
+            if ($4.occurs_cnt > 0) {
+                set_symbol_occurs($2, $4.occurs_cnt);
+            }
+            if (current_01_record[0] != '\0') {
+                set_symbol_parent($2, current_01_record);
+            }
+            strncpy(current_sub_group, $2, 63);
+            current_sub_group[63] = '\0';
+            current_sub_level = $1;
+            fprintf(out, "    struct {\n");
+            if ($4.idx_var) {
+                char idx_c[64];
+                to_c_name($4.idx_var, idx_c);
+                add_symbol($4.idx_var, TYPE_NUM, 4, 0, 0, 0, 1, "S9(4)");
+                fprintf(out, "        long long %s;\n", idx_c);
+                set_symbol_parent($4.idx_var, current_sub_group);
+                set_symbol_index_var($2, $4.idx_var);
+                free($4.idx_var);
+            }
         }
-        strncpy(current_01_record, $2, 63);
-        current_01_record[63] = '\0';
-        fprintf(out, "struct {\n");
+        strncpy(last_declared_var, $2, 63);
+        last_declared_var[63] = '\0';
         free($2);
     }
     | NUMBER field_name opt_redefines PIC PIC_PATTERN var_clauses DOT {
         if ($1 == 1) flush_current_01_record();
+        else if (current_sub_group[0] != '\0' && $1 <= current_sub_level) flush_sub_group();
 
-        int in_group = (current_01_record[0] != '\0');
+        const char *active_parent = (current_sub_group[0] != '\0') ? current_sub_group : current_01_record;
+        int in_group = (active_parent[0] != '\0');
         int is_signed = (toupper((unsigned char)$5[0]) == 'S');
         const char *pat = is_signed ? $5 + 1 : $5;
         char pic_type = toupper((unsigned char)pat[0]);
@@ -759,15 +842,16 @@ var_decl:
             if ($6.occurs_cnt > 0) {
                 set_symbol_occurs($2, $6.occurs_cnt);
                 if (in_group) {
-                    append_struct_init("{0}");
                     fprintf(out, "    long long %s[%d];\n", c_name, $6.occurs_cnt);
                 } else {
                     fprintf(out, "long long %s[%d] = {0};\n", c_name, $6.occurs_cnt);
                 }
             } else if (in_group) {
-                char vbuf[64];
-                snprintf(vbuf, sizeof(vbuf), "%lldLL", init_v);
-                append_struct_init(vbuf);
+                if (current_sub_group[0] == '\0' && init_v != 0) {
+                    char vbuf[128];
+                    snprintf(vbuf, sizeof(vbuf), ".%s = %lldLL", c_name, init_v);
+                    append_struct_init(vbuf);
+                }
                 fprintf(out, "    long long %s;\n", c_name);
             } else {
                 fprintf(out, "long long %s = %lldLL;\n", c_name, init_v);
@@ -779,17 +863,20 @@ var_decl:
                 set_symbol_occurs($2, $6.occurs_cnt);
                 if ($6.has_val && $6.str_val) free($6.str_val);
                 if (in_group) {
-                    append_struct_init("{{0}}");
                     fprintf(out, "    char %s[%d][%d];\n", c_name, $6.occurs_cnt, len + 1);
                 } else {
                     fprintf(out, "char %s[%d][%d] = {{0}};\n", c_name, $6.occurs_cnt, len + 1);
                 }
             } else if (in_group) {
-                if ($6.has_val && $6.str_val) {
-                    append_struct_init($6.str_val);
+                if (current_sub_group[0] == '\0') {
+                    if ($6.has_val && $6.str_val) {
+                        char vbuf[256];
+                        snprintf(vbuf, sizeof(vbuf), ".%s = %s", c_name, $6.str_val);
+                        append_struct_init(vbuf);
+                        free($6.str_val);
+                    }
+                } else if ($6.has_val && $6.str_val) {
                     free($6.str_val);
-                } else {
-                    append_struct_init("\"\"");
                 }
                 fprintf(out, "    char %s[%d];\n", c_name, len + 1);
             } else {
@@ -807,9 +894,13 @@ var_decl:
             to_c_name($6.idx_var, idx_c);
             add_symbol($6.idx_var, TYPE_NUM, 4, 0, 0, 0, 1, "S9(4)");
             if (in_group) {
-                append_struct_init("1LL");
+                if (current_sub_group[0] == '\0') {
+                    char vbuf[128];
+                    snprintf(vbuf, sizeof(vbuf), ".%s = 1LL", idx_c);
+                    append_struct_init(vbuf);
+                }
                 fprintf(out, "    long long %s;\n", idx_c);
-                set_symbol_parent($6.idx_var, current_01_record);
+                set_symbol_parent($6.idx_var, active_parent);
             } else {
                 fprintf(out, "long long %s = 1LL;\n", idx_c);
             }
@@ -822,7 +913,7 @@ var_decl:
             free($3);
         }
         if (in_group) {
-            set_symbol_parent($2, current_01_record);
+            set_symbol_parent($2, active_parent);
         }
         strncpy(last_declared_var, $2, 63);
         last_declared_var[63] = '\0';
@@ -831,8 +922,10 @@ var_decl:
     }
     | NUMBER field_name opt_redefines PIC NUMBER var_clauses DOT {
         if ($1 == 1) flush_current_01_record();
+        else if (current_sub_group[0] != '\0' && $1 <= current_sub_level) flush_sub_group();
 
-        int in_group = (current_01_record[0] != '\0');
+        const char *active_parent = (current_sub_group[0] != '\0') ? current_sub_group : current_01_record;
+        int in_group = (active_parent[0] != '\0');
         char pic_buf[32];
         snprintf(pic_buf, sizeof(pic_buf), "%d", $5);
         int len = (int)strlen(pic_buf);
@@ -847,11 +940,13 @@ var_decl:
             free($3);
         }
         if (in_group) {
-            char vbuf[64];
-            snprintf(vbuf, sizeof(vbuf), "%lldLL", init_v);
-            append_struct_init(vbuf);
+            if (current_sub_group[0] == '\0' && init_v != 0) {
+                char vbuf[128];
+                snprintf(vbuf, sizeof(vbuf), ".%s = %lldLL", c_name, init_v);
+                append_struct_init(vbuf);
+            }
             fprintf(out, "    long long %s;\n", c_name);
-            set_symbol_parent($2, current_01_record);
+            set_symbol_parent($2, active_parent);
         } else {
             fprintf(out, "long long %s = %lldLL;\n", c_name, init_v);
         }
@@ -874,13 +969,13 @@ var_decl:
         }
         add_cond88($2, last_declared_var, 0, 0, $4);
         free($2); free($4);
-    }
+    }   
     | NUMBER IDENTIFIER VALUE SPACES_KW DOT {
         if ($1 != 88 || last_declared_var[0] == '\0') {
             fprintf(stderr, "Fout op regel %d: Ongeldige 88-level declaratie '%s'\n", yylineno, $2);
             exit(1);
         }
-        add_cond88($2, last_declared_var, 0, 0, "\"\"");
+        add_cond88($2, last_declared_var, 0, 0, """");
         free($2);
     }
     | NUMBER IDENTIFIER VALUE ZEROS_KW DOT {
@@ -926,7 +1021,7 @@ var_ref:
         free($1); free($3);
     }
     ;
-    
+
 proc_division:
     PROCEDURE DIVISION opt_proc_using DOT top_statements {
         generate_c_code($5, out);
