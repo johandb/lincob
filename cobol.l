@@ -165,6 +165,7 @@
 "/"                 { return DIV; }
 "("                 { return LPAREN; }
 ")"                 { return RPAREN; }
+":"                 { return COLON; }
 
 "SPACES"|"SPACE"            { return SPACES_KW; }
 "ZEROS"|"ZEROES"|"ZERO"     { return ZEROS_KW; }

@@ -2,6 +2,7 @@
 #include "symtab.h"
 #include <stdlib.h>
 #include <string.h>
+#include "cobol_string.h"
 
 static void gen_condition(Condition *cond, FILE *out);
 static void gen_nodes(ASTNode *node, FILE *out, int indent);
@@ -13,6 +14,49 @@ static char program_c_name[64] = "cobol_program";
 
 static void print_indent(FILE *out, int indent) {
     for (int i = 0; i < indent; i++) fprintf(out, "    ");
+}
+
+/* Zet start- en lengte-parameters van een VarRef om naar C-expressies */
+static void get_refmod_args(VarRef ref, char *start_expr, size_t s_sz, char *len_expr, size_t l_sz) {
+    if (ref.refmod_start_var[0] != '\0') {
+        Symbol *st = find_symbol(ref.refmod_start_var);
+        if (!st || st->type != TYPE_NUM) {
+            fprintf(stderr, "Fout: Ongeldige startvariabele '%s' in reference modification\n", ref.refmod_start_var);
+            exit(1);
+        }
+        format_var_ref(ref.refmod_start_var, NULL, 0, start_expr);
+    } else {
+        snprintf(start_expr, s_sz, "%dLL", ref.refmod_start_num);
+    }
+
+    if (ref.refmod_len_var[0] != '\0') {
+        Symbol *ln = find_symbol(ref.refmod_len_var);
+        if (!ln || ln->type != TYPE_NUM) {
+            fprintf(stderr, "Fout: Ongeldige lengtevariabele '%s' in reference modification\n", ref.refmod_len_var);
+            exit(1);
+        }
+        format_var_ref(ref.refmod_len_var, NULL, 0, len_expr);
+    } else {
+        snprintf(len_expr, l_sz, "%dLL", ref.refmod_len_num);
+    }
+}
+
+/* Formatteert een string-bron: geeft cob_substr_read(...) terug als has_refmod == 1 */
+static void format_str_source(VarRef ref, char *out_buf, size_t out_sz) {
+    char base[128];
+    format_var_ref(ref.name, ref.idx_var, ref.idx_num, base);
+    if (!ref.has_refmod) {
+        snprintf(out_buf, out_sz, "%s", base);
+        return;
+    }
+    Symbol *s = find_symbol(ref.name);
+    if (!s || s->type != TYPE_STR) {
+        fprintf(stderr, "Fout: Reference modification is alleen toegestaan op tekstvelden ('%s')\n", ref.name);
+        exit(1);
+    }
+    char start_e[128], len_e[128];
+    get_refmod_args(ref, start_e, sizeof(start_e), len_e, sizeof(len_e));
+    snprintf(out_buf, out_sz, "cob_substr_read(%s, %d, %s, %s)", base, s->length, start_e, len_e);
 }
 
 VarRef make_var_ref(const char *name, const char *idx_var, int idx_num) {
@@ -27,6 +71,29 @@ VarRef make_var_ref(const char *name, const char *idx_var, int idx_num) {
         r.idx_var[63] = '\0';
     }
     r.idx_num = idx_num;
+    return r;
+}
+
+VarRef make_var_ref_mod(const char *name, const char *start_arg, const char *len_arg) {
+    VarRef r = make_var_ref(name, NULL, 0);
+    r.has_refmod = 1;
+    r.refmod_len_num = -1; /* -1 betekent: tot het einde van het veld */
+
+    if (start_arg[0] == '#') {
+        r.refmod_start_num = atoi(start_arg + 1);
+    } else {
+        strncpy(r.refmod_start_var, start_arg, 63);
+        r.refmod_start_var[63] = '\0';
+    }
+
+    if (len_arg != NULL) {
+        if (len_arg[0] == '#') {
+            r.refmod_len_num = atoi(len_arg + 1);
+        } else {
+            strncpy(r.refmod_len_var, len_arg, 63);
+            r.refmod_len_var[63] = '\0';
+        }
+    }
     return r;
 }
 
@@ -523,7 +590,11 @@ static void gen_display_symbol(Symbol *s, VarRef ref_override, int has_index, FI
             }
         }
     } else {
-        if (s->length > 0) {
+        if (has_index && ref_override.has_refmod) {
+            char sub_expr[512];
+            format_str_source(ref_override, sub_expr, sizeof(sub_expr));
+            fprintf(out, "printf(\"%%s\", %s);\n", sub_expr);
+        } else if (s->length > 0) {
             fprintf(out, "printf(\"%%-%ds\", %s);\n", s->length, ref);
         } else {
             fprintf(out, "printf(\"%%s\", %s);\n", ref);
@@ -599,7 +670,9 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                             fprintf(stderr, "Fout: Onbekende variabele '%s'\n", it->var_ref.name);
                             exit(1);
                         }
-                        int has_idx = (it->var_ref.idx_num > 0 || it->var_ref.idx_var[0] != '\0');
+                        int has_idx = (it->var_ref.idx_num > 0 ||
+                                       it->var_ref.idx_var[0] != '\0' ||
+                                       it->var_ref.has_refmod);
                         gen_display_symbol(s, it->var_ref, has_idx, out, indent);
                     }
                 }
@@ -700,12 +773,20 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                         fprintf(out, "%s = %s / %lldLL;\n", dest_ref, src_ref, div);
                     }
                 } else {
-                    if (dest->is_linkage) {
+                    char src_expr[512];
+                    format_str_source(node->data.move_var.src, src_expr, sizeof(src_expr));
+
+                    if (node->data.move_var.dest.has_refmod) {
+                        char start_e[128], len_e[128];
+                        get_refmod_args(node->data.move_var.dest, start_e, sizeof(start_e), len_e, sizeof(len_e));
+                        fprintf(out, "cob_substr_write(%s, %d, %s, %s, %s);\n",
+                                dest_ref, dest->length, start_e, len_e, src_expr);
+                    } else if (dest->is_linkage) {
                         fprintf(out, "snprintf(%s, %d, \"%%s\", %s);\n",
-                        dest_ref, dest->length + 1, src_ref);
+                                dest_ref, dest->length + 1, src_expr);
                     } else {
                         fprintf(out, "snprintf(%s, sizeof(%s), \"%%s\", %s);\n",
-                        dest_ref, dest_ref, src_ref);
+                                dest_ref, dest_ref, src_expr);
                     }
                 }
                 gen_sync_redefines(node->data.move_var.dest.name, out, indent);
@@ -740,7 +821,12 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                                node->data.move_str.target.idx_num,
                                ref);
 
-                if (dst && dst->is_linkage) {
+                if (node->data.move_str.target.has_refmod) {
+                    char start_e[128], len_e[128];
+                    get_refmod_args(node->data.move_str.target, start_e, sizeof(start_e), len_e, sizeof(len_e));
+                    fprintf(out, "cob_substr_write(%s, %d, %s, %s, %s);\n",
+                            ref, dst->length, start_e, len_e, node->data.move_str.str);
+                } else if (dst && dst->is_linkage) {
                     fprintf(out, "snprintf(%s, %d, \"%%s\", %s);\n",
                             ref, dst->length + 1, node->data.move_str.str);
                 } else {
@@ -1312,8 +1398,8 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     if (p->is_literal) {
                         fprintf(out, "{ %s, %s, %s },\n", p->literal_str, dtype, dstr);
                     } else {
-                        char sref[128];
-                        format_var_ref(p->var_ref.name, p->var_ref.idx_var, p->var_ref.idx_num, sref);
+                        char sref[512];
+                        format_str_source(p->var_ref, sref, sizeof(sref));
                         fprintf(out, "{ %s, %s, %s },\n", sref, dtype, dstr);
                     }
                     cnt++;
@@ -1328,6 +1414,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 }
                 print_indent(out, indent);
                 fprintf(out, "}\n");
+                gen_sync_redefines(node->data.string_stmt.dest.name, out, indent);
                 break;
             }
 
@@ -1816,17 +1903,20 @@ static void gen_condition(Condition *cond, FILE *out) {
             exit(1);
         }
     } else {
+        char left_str_expr[512];
+        format_str_source(cond->left_ref, left_str_expr, sizeof(left_str_expr));
+
         if (cond->right_type == OP_STR) {
-            fprintf(out, "strcmp(%s, %s) %s 0", left_c, cond->right_str, cond->op);
+            fprintf(out, "strcmp(%s, %s) %s 0", left_str_expr, cond->right_str, cond->op);
         } else if (cond->right_type == OP_VAR) {
             Symbol *right_sym = find_symbol(cond->right_ref.name);
             if (!right_sym || right_sym->type != TYPE_STR) {
                 fprintf(stderr, "Fout: Kan tekst '%s' niet vergelijken met '%s'\n", cond->left_ref.name, cond->right_ref.name);
                 exit(1);
             }
-            char right_c[128];
-            format_var_ref(cond->right_ref.name, cond->right_ref.idx_var, cond->right_ref.idx_num, right_c);
-            fprintf(out, "strcmp(%s, %s) %s 0", left_c, right_c, cond->op);
+            char right_str_expr[512];
+            format_str_source(cond->right_ref, right_str_expr, sizeof(right_str_expr));
+            fprintf(out, "strcmp(%s, %s) %s 0", left_str_expr, right_str_expr, cond->op);
         } else {
             fprintf(stderr, "Fout: Kan tekst '%s' niet vergelijken met een getal\n", cond->left_ref.name);
             exit(1);

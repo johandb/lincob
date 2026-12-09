@@ -117,3 +117,46 @@ void cob_inspect_replacing(char *str, size_t buf_size, int mode, const char *fro
     temp[out_idx] = '\0';
     snprintf(str, buf_size, "%s", temp);
 }
+
+const char* cob_substr_read(const char *src, int max_len, long long start, long long len) {
+    static char ring_buf[8][512];
+    static int ring_idx = 0;
+    char *buf = ring_buf[ring_idx];
+    ring_idx = (ring_idx + 1) & 7;
+
+    int s = (int)start - 1;
+    if (s < 0) s = 0;
+    if (s >= max_len) { buf[0] = '\0'; return buf; }
+
+    int avail = max_len - s;
+    int copy_len = (len < 0 || len > avail) ? avail : (int)len;
+    if (copy_len > 511) copy_len = 511;
+
+    int src_actual = (int)strlen(src);
+    for (int i = 0; i < copy_len; i++) {
+        buf[i] = (s + i < src_actual) ? src[s + i] : ' ';
+    }
+    buf[copy_len] = '\0';
+    return buf;
+}
+
+void cob_substr_write(char *dest, int max_len, long long start, long long len, const char *val) {
+    int s = (int)start - 1;
+    if (s < 0 || s >= max_len) return;
+
+    int cur_len = (int)strlen(dest);
+    while (cur_len < s) {
+        dest[cur_len++] = ' ';
+    }
+
+    int avail = max_len - s;
+    int write_len = (len < 0 || len > avail) ? avail : (int)len;
+    int val_len = (int)strlen(val);
+
+    for (int i = 0; i < write_len; i++) {
+        dest[s + i] = (i < val_len) ? val[i] : ' ';
+    }
+    if (s + write_len > cur_len) {
+        dest[s + write_len] = '\0';
+    }
+}

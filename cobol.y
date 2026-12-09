@@ -114,7 +114,7 @@ static char* next_filler_name(void) {
 %token SIGN TRAILING SEPARATE
 %token <str> STRING_LITERAL IDENTIFIER PIC_PATTERN DEC_LITERAL
 %token <num> NUMBER
-%token COMPUTE PLUS MINUS MUL DIV LPAREN RPAREN
+%token COMPUTE PLUS MINUS MUL DIV LPAREN RPAREN COLON
 %token AND OR 
 %token INDEXED ACCESS MODE RANDOM DYNAMIC RECORD KEY STATUS I_O
 %token INVALID NEXT REWRITE DELETE START
@@ -154,6 +154,7 @@ static char* next_filler_name(void) {
 %type <num> opt_by_mode opt_no_advancing inspect_mode accept_dt_source
 %type <when_branch> search_whens search_when
 %type <node> opt_search_at_end
+%type <str> refmod_arg
 
 %%
 
@@ -370,7 +371,7 @@ screen_item:
     }
     | NUMBER HLINE LINE NUMBER COLUMN NUMBER WIDTH NUMBER opt_colors DOT {
         if (current_screen) {
-            fprintf(out, "    { SCR_HLINE, %d, %d, %d, %d, 0, %d, %d, 0, NULL, NULL, NULL, NULL },\n",
+            fprintf(out, "    { SCR_HLINE, %d, %d, %d, 0, 0, %d, %d, %d, NULL, NULL, NULL, NULL },\n",
                     $4, $6, $8, $9.fg, $9.bg, $9.reverse);
             current_screen->item_count++;
         }
@@ -892,6 +893,17 @@ var_decl:
     }
     ;
 
+refmod_arg:
+    NUMBER {
+        char buf[32];
+        snprintf(buf, sizeof(buf), "#%d", $1); /* '#' markeert een vast getal */
+        $$ = strdup(buf);
+    }
+    | IDENTIFIER {
+        $$ = $1;
+    }
+    ;
+
 var_ref:
     IDENTIFIER {
         $$ = make_var_ref($1, NULL, 0);
@@ -905,8 +917,16 @@ var_ref:
         $$ = make_var_ref($1, $3, 0);
         free($1); free($3);
     }
+    | IDENTIFIER LPAREN refmod_arg COLON refmod_arg RPAREN {
+        $$ = make_var_ref_mod($1, $3, $5);
+        free($1); free($3); free($5);
+    }
+    | IDENTIFIER LPAREN refmod_arg COLON RPAREN {
+        $$ = make_var_ref_mod($1, $3, NULL);
+        free($1); free($3);
+    }
     ;
-
+    
 proc_division:
     PROCEDURE DIVISION opt_proc_using DOT top_statements {
         generate_c_code($5, out);

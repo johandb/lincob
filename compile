@@ -1,0 +1,6 @@
+#!/bin/bash
+
+echo "Compiling $1.cob to output/$1"
+./lincob tests/$1.cob -o output/$1
+
+exit 0

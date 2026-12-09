@@ -3,14 +3,19 @@
 
 #include <stdio.h>
 
-/* 1. Variabele-referentie (met optionele array-index voor OCCURS) */
+/* Variabele-referentie (met optionele array-index voor OCCURS) */
 typedef struct {
     char name[64];
     char idx_var[64];
     int idx_num;
+    int has_refmod;         /* 1 als (start:lengte) is gebruikt */
+    int refmod_start_num;   /* Vaste startpositie (1-gebaseerd) */
+    char refmod_start_var[64];
+    int refmod_len_num;     /* Vaste lengte (-1 als weggelaten, bijv. VAR(3:)) */
+    char refmod_len_var[64];
 } VarRef;
 
-/* 2. Expressie-types en struct voor COMPUTE */
+/* Expressie-types en struct voor COMPUTE */
 typedef enum {
     EXPR_NUM,
     EXPR_DEC,
@@ -288,6 +293,7 @@ typedef struct ASTNode {
 /* 7. Hulpfuncties en AST-constructie */
 long long parse_scaled_decimal(const char *dec_str, int target_scale);
 VarRef make_var_ref(const char *name, const char *idx_var, int idx_num);
+VarRef make_var_ref_mod(const char *name, const char *start_arg, const char *len_arg);
 
 ExprNode* new_expr_num(int num);
 ExprNode* new_expr_dec(char *dec_str);
