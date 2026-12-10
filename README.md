@@ -9,7 +9,7 @@
 - **Separate Sign Clauses**: Full support for both `SIGN IS LEADING SEPARATE` and `SIGN IS TRAILING SEPARATE` (including optional `IS` and `CHARACTER` keywords) in `FILE SECTION` and `WORKING-STORAGE SECTION`.
 - **Group Records & `REDEFINES`**: Automatic synchronization between redefined group structures and underlying elementary fields.
 - **Tables & Searching**: Single-dimensional arrays (`OCCURS n TIMES`) with `INDEXED BY`, `SET ... UP/DOWN BY`, and sequential `SEARCH ... WHEN ... END-SEARCH`.
-- **Condition Names (`88`-levels) & Figurative Constants**: Conditional evaluation (`IF VALID-STATUS`, `IF NOT VALID-STATUS`), `SET ... TO TRUE`, and direct comparisons with `SPACES` and `ZEROS` (`IF WS-FIELD = SPACES`).
+- **Condition Names (`88`-levels) & Figurative Constants**: Conditional evaluation (`IF VALID-STATUS`, `IF NOT VALID-STATUS`), `SET ... TO TRUE`, and direct comparisons with `SPACES`, `ZEROS`, and `NOT` (`IF WS-FIELD = SPACES`, `IF WS-FIELD NOT SPACES`, `IF A NOT > B`).
 - **Copybooks (`COPY`)**: Built-in preprocessor supporting nested `COPY` statements, `REPLACING ==...== BY ==...==`, and configurable search paths (`-I` / `COBOL_CPY_PATH`).
 
 ### Arithmetic, Strings & Control Flow
@@ -62,13 +62,13 @@
                VALUE "Cust #   Name                           City                 Amount   St"
                FOREGROUND-COLOR 6.
            05  LINE 5 COLUMN 4 PIC 9(08) FROM WS-S-ID(1) OCCURS 18
-               FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
+               BLANK WHEN ZERO FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
            05  LINE 5 COLUMN 13 PIC X(30) FROM WS-S-NAAM(1) OCCURS 18
                FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
            05  LINE 5 COLUMN 44 PIC X(20) FROM WS-S-PLAATS(1) OCCURS 18
                FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
            05  LINE 5 COLUMN 65 PIC S9(07)V99 FROM WS-S-SALDO(1) OCCURS 18
-               FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
+               BLANK WHEN ZERO FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
            05  LINE 5 COLUMN 77 PIC X(01) FROM WS-S-STATUS(1) OCCURS 18
                FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
            05  LINE 24 COLUMN 4
@@ -101,9 +101,43 @@ In the `PROCEDURE DIVISION`, navigation can be handled cleanly using the built-i
 ```
 
 ### Terminal UI & Subprograms
-- **Rich `SCREEN SECTION` Controls**: Powered by `ncurses` (`cobol_screen.c`), supporting `BLANK SCREEN`, `BLANK LINE`, `BOX`, `HLINE`, labels, `USING` (input), `FROM` (output), `FOREGROUND-COLOR` / `BACKGROUND-COLOR`, automatic full-row `REVERSE-VIDEO`, `HIGHLIGHT`, `BLINK`, `SECURE` (masked password input), and `AUTO` / `AUTO-SKIP` (automatic field advance when full).
+- **Rich `SCREEN SECTION` Controls**: Powered by `ncurses` (`cobol_screen.c`), supporting `BLANK SCREEN`, `BLANK LINE` (box-aware), `BLANK WHEN ZERO`, `BOX`, `HLINE`, labels, `USING` (input), `FROM` (output), `FOREGROUND-COLOR` / `BACKGROUND-COLOR`, automatic full-row `REVERSE-VIDEO`, `HIGHLIGHT`, `BLINK`, `SECURE` (masked password input), and `AUTO` / `AUTO-SKIP` (automatic field advance when full).
 - **Aligned Console Output**: `DISPLAY` automatically pads alphanumeric fields to their `PIC` width and right-aligns signed decimal numbers into clean columns.
 - **Modular Subprograms**: `LINKAGE SECTION`, `PROCEDURE DIVISION USING`, `CALL ... USING BY REFERENCE / BY CONTENT`, `EXIT PROGRAM`, `EXIT PARAGRAPH`, and `GOBACK`.
+
+---
+
+## Companion Developer Tools
+
+LinCob includes two C++ utilities to speed up screen design and full-stack COBOL application scaffolding:
+
+### 1. CRUD Application Generator (`crud_gen.cpp`)
+Generates a complete, ready-to-compile COBOL CRUD application from a COBOL record copybook (`.cpy`) or interactive field definition. The generated program includes:
+- **Overview Screen (`OVERZICHT-SCHERM`)**: 12-row scrollable list with full-row reverse selection, `BLANK WHEN ZERO` formatting on empty rows, and pagination (`PgUp`/`PgDn`) backed by `READ NEXT` and `READ PREVIOUS`.
+- **Create & Edit Screen (`DETAIL-SCHERM`)**: Input form for adding new records (`F2`, `WRITE`) and updating existing records (`F3`, `REWRITE`) with duplicate-key validation.
+- **Delete Confirmation Screen (`VERWIJDER-SCHERM`)**: Confirmation dialog (`F4`) using `AUTO` `J/N` input and B-Tree `DELETE`.
+
+**Build and run `crud_gen`:**
+```bash
+g++ -std=c++17 -O2 -Wall -Wextra crud_gen.cpp -o crud_gen
+
+# Generate from an existing copybook:
+./crud_gen klant_rec.cpy
+
+# Or define fields interactively:
+./crud_gen
+
+# Compile and run the generated COBOL program:
+./lincob klant_crud.cob
+./klant_crud
+```
+
+### 2. Visual ncurses Screen Editor (`screen_editor.cpp`)
+An interactive terminal UI designer that lets you place, move, resize, and style `BOX`, `HLINE`, `LABEL`, `INPUT` (`USING`), and `OUTPUT` (`FROM`) elements (including `OCCURS` tables and block selection/movement) and export both the `WORKING-STORAGE SECTION` and `SCREEN SECTION` directly to a `.cpy` file:
+```bash
+g++ -std=c++17 -O2 -Wall -Wextra screen_editor.cpp -lncurses -o screen_editor
+./screen_editor mijn_scherm.cpy
+```
 
 ---
 
@@ -111,11 +145,11 @@ In the `PROCEDURE DIVISION`, navigation can be handled cleanly using the built-i
 
 Ensure you have the following tools and libraries installed on your Linux system:
 
-- `gcc`
+- `gcc` / `g++`
 - `bison`
 - `flex`
 - `make`
-- `libncurses-dev` (for `SCREEN SECTION` terminal UI)
+- `libncurses-dev` (for `SCREEN SECTION` terminal UI and `screen_editor`)
 
 On Debian/Ubuntu:
 ```bash
@@ -187,5 +221,7 @@ Use the `./lincob` wrapper script to transpile and compile one or more COBOL fil
 ├── preproc.c          # Preprocessor for COPY statements and source normalization
 ├── cobol_btree.h/.c   # Doubly-linked B-Tree runtime for INDEXED file organization
 ├── cobol_screen.h/.c  # ncurses runtime for SCREEN SECTION
-└── cobol_string.h/.c  # Runtime helpers for STRING, UNSTRING, INSPECT, and intrinsic functions
+├── cobol_string.h/.c  # Runtime helpers for STRING, UNSTRING, INSPECT, and intrinsic functions
+├── crud_gen.cpp       # C++ CRUD COBOL program & screen generator
+└── screen_editor.cpp  # C++ ncurses visual SCREEN SECTION designer
 ```

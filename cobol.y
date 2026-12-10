@@ -111,6 +111,7 @@ static char* next_filler_name(void) {
         int blink;
         int secure;
         int auto_skip;
+        int blank_zero;
         char rev_var[64];
     } scr_colors;
     WhenBranch *when_branch;
@@ -366,6 +367,8 @@ screen_header:
     }
     ;
 
+opt_when: /* leeg */ | WHEN ;
+
 opt_colors:
     /* leeg */ {
         memset(&$$, 0, sizeof($$));
@@ -399,6 +402,9 @@ opt_colors:
     | opt_colors AUTO_SKIP {
         $$ = $1; $$.auto_skip = 1;
     }
+    | opt_colors BLANK opt_when ZEROS_KW {
+        $$ = $1; $$.blank_zero = 1;
+    }
     ;
 
 screen_item:
@@ -407,34 +413,34 @@ screen_item:
     }
     | NUMBER LINE NUMBER BLANK LINE DOT {
         if (current_screen) {
-            fprintf(out, "    { SCR_BLANK_LINE, %d, 1, 0, 0, 0, -1, -1, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL },\n", $3);
+            fprintf(out, "    { SCR_BLANK_LINE, %d, 1, 0, 0, 0, -1, -1, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL },\n", $3);
             current_screen->item_count++;
         }
     }
     | NUMBER LINE NUMBER COLUMN NUMBER BLANK LINE DOT {
         if (current_screen) {
-            fprintf(out, "    { SCR_BLANK_LINE, %d, %d, 0, 0, 0, -1, -1, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL },\n", $3, $5);
+            fprintf(out, "    { SCR_BLANK_LINE, %d, %d, 0, 0, 0, -1, -1, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL },\n", $3, $5);
             current_screen->item_count++;
         }
     }
     | NUMBER BOX LINE NUMBER COLUMN NUMBER WIDTH NUMBER HEIGHT NUMBER opt_colors DOT {
         if (current_screen) {
-            fprintf(out, "    { SCR_BOX, %d, %d, %d, %d, 0, %d, %d, %d, %d, %d, %d, %d, NULL, NULL, NULL, NULL },\n",
-                    $4, $6, $8, $10, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip);
+            fprintf(out, "    { SCR_BOX, %d, %d, %d, %d, 0, %d, %d, %d, %d, %d, %d, %d, %d, NULL, NULL, NULL, NULL },\n",
+                    $4, $6, $8, $10, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, $11.blank_zero);
             current_screen->item_count++;
         }
     }
     | NUMBER HLINE LINE NUMBER COLUMN NUMBER WIDTH NUMBER opt_colors DOT {
         if (current_screen) {
-            fprintf(out, "    { SCR_HLINE, %d, %d, %d, 0, 0, %d, %d, %d, %d, %d, %d, %d, NULL, NULL, NULL, NULL },\n",
-                    $4, $6, $8, $9.fg, $9.bg, $9.reverse, $9.highlight, $9.blink, $9.secure, $9.auto_skip);
+            fprintf(out, "    { SCR_HLINE, %d, %d, %d, 0, 0, %d, %d, %d, %d, %d, %d, %d, %d, NULL, NULL, NULL, NULL },\n",
+                    $4, $6, $8, $9.fg, $9.bg, $9.reverse, $9.highlight, $9.blink, $9.secure, $9.auto_skip, $9.blank_zero);
             current_screen->item_count++;
         }
     }
     | NUMBER LINE NUMBER COLUMN NUMBER VALUE STRING_LITERAL opt_colors DOT {
         if (current_screen) {
-            fprintf(out, "    { SCR_LABEL, %d, %d, 0, 0, 0, %d, %d, %d, %d, %d, %d, %d, NULL, %s, NULL, NULL },\n",
-                    $3, $5, $8.fg, $8.bg, $8.reverse, $8.highlight, $8.blink, $8.secure, $8.auto_skip, $7);
+            fprintf(out, "    { SCR_LABEL, %d, %d, 0, 0, 0, %d, %d, %d, %d, %d, %d, %d, %d, NULL, %s, NULL, NULL },\n",
+                    $3, $5, $8.fg, $8.bg, $8.reverse, $8.highlight, $8.blink, $8.secure, $8.auto_skip, $8.blank_zero, $7);
             current_screen->item_count++;
         }
         free($7);
@@ -455,7 +461,6 @@ screen_item:
         }
         if (current_screen) {
             if ($10 > 0) {
-                /* Genereer automatisch $10 regels onder elkaar (LINE + i) voor array-elementen */
                 for (int i = 0; i < $10; i++) {
                     char rev_expr[256] = "NULL";
                     if (rs) {
@@ -478,11 +483,11 @@ screen_item:
                     if (vbr) *vbr = '\0';
 
                     if (s->type == TYPE_STR) {
-                        fprintf(out, "    { SCR_INPUT_STR, %d, %d, %d, 0, 0, %d, %d, %d, %d, %d, %d, %d, %s, NULL, %s[%d], NULL },\n",
-                                $3 + i, $5, s->length, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, rev_expr, var_base, i);
+                        fprintf(out, "    { SCR_INPUT_STR, %d, %d, %d, 0, 0, %d, %d, %d, %d, %d, %d, %d, %d, %s, NULL, %s[%d], NULL },\n",
+                                $3 + i, $5, s->length, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, $11.blank_zero, rev_expr, var_base, i);
                     } else {
-                        fprintf(out, "    { SCR_INPUT_NUM, %d, %d, %d, 0, %d, %d, %d, %d, %d, %d, %d, %d, %s, NULL, NULL, &%s[%d] },\n",
-                                $3 + i, $5, s->length, s->scale, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, rev_expr, var_base, i);
+                        fprintf(out, "    { SCR_INPUT_NUM, %d, %d, %d, 0, %d, %d, %d, %d, %d, %d, %d, %d, %d, %s, NULL, NULL, &%s[%d] },\n",
+                                $3 + i, $5, s->length, s->scale, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, $11.blank_zero, rev_expr, var_base, i);
                     }
                     current_screen->item_count++;
                 }
@@ -496,11 +501,11 @@ screen_item:
                 }
                 format_var_ref($9.name, $9.idx_var, $9.idx_num, ref);
                 if (s->type == TYPE_STR) {
-                    fprintf(out, "    { SCR_INPUT_STR, %d, %d, %d, 0, 0, %d, %d, %d, %d, %d, %d, %d, %s, NULL, %s, NULL },\n",
-                            $3, $5, s->length, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, rev_expr, ref);
+                    fprintf(out, "    { SCR_INPUT_STR, %d, %d, %d, 0, 0, %d, %d, %d, %d, %d, %d, %d, %d, %s, NULL, %s, NULL },\n",
+                            $3, $5, s->length, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, $11.blank_zero, rev_expr, ref);
                 } else {
-                    fprintf(out, "    { SCR_INPUT_NUM, %d, %d, %d, 0, %d, %d, %d, %d, %d, %d, %d, %d, %s, NULL, NULL, &%s },\n",
-                            $3, $5, s->length, s->scale, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, rev_expr, ref);
+                    fprintf(out, "    { SCR_INPUT_NUM, %d, %d, %d, 0, %d, %d, %d, %d, %d, %d, %d, %d, %d, %s, NULL, NULL, &%s },\n",
+                            $3, $5, s->length, s->scale, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, $11.blank_zero, rev_expr, ref);
                 }
                 current_screen->item_count++;
             }
@@ -523,7 +528,6 @@ screen_item:
         }
         if (current_screen) {
             if ($10 > 0) {
-                /* Genereer automatisch $10 alleen-lezen regels onder elkaar */
                 for (int i = 0; i < $10; i++) {
                     char rev_expr[256] = "NULL";
                     if (rs) {
@@ -546,11 +550,11 @@ screen_item:
                     if (vbr) *vbr = '\0';
 
                     if (s->type == TYPE_STR) {
-                        fprintf(out, "    { SCR_OUTPUT_STR, %d, %d, %d, 0, 0, %d, %d, %d, %d, %d, %d, %d, %s, NULL, %s[%d], NULL },\n",
-                                $3 + i, $5, s->length, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, rev_expr, var_base, i);
+                        fprintf(out, "    { SCR_OUTPUT_STR, %d, %d, %d, 0, 0, %d, %d, %d, %d, %d, %d, %d, %d, %s, NULL, %s[%d], NULL },\n",
+                                $3 + i, $5, s->length, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, $11.blank_zero, rev_expr, var_base, i);
                     } else {
-                        fprintf(out, "    { SCR_OUTPUT_NUM, %d, %d, %d, 0, %d, %d, %d, %d, %d, %d, %d, %d, %s, NULL, NULL, &%s[%d] },\n",
-                                $3 + i, $5, s->length, s->scale, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, rev_expr, var_base, i);
+                        fprintf(out, "    { SCR_OUTPUT_NUM, %d, %d, %d, 0, %d, %d, %d, %d, %d, %d, %d, %d, %d, %s, NULL, NULL, &%s[%d] },\n",
+                                $3 + i, $5, s->length, s->scale, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, $11.blank_zero, rev_expr, var_base, i);
                     }
                     current_screen->item_count++;
                 }
@@ -564,11 +568,11 @@ screen_item:
                 }
                 format_var_ref($9.name, $9.idx_var, $9.idx_num, ref);
                 if (s->type == TYPE_STR) {
-                    fprintf(out, "    { SCR_OUTPUT_STR, %d, %d, %d, 0, 0, %d, %d, %d, %d, %d, %d, %d, %s, NULL, %s, NULL },\n",
-                            $3, $5, s->length, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, rev_expr, ref);
+                    fprintf(out, "    { SCR_OUTPUT_STR, %d, %d, %d, 0, 0, %d, %d, %d, %d, %d, %d, %d, %d, %s, NULL, %s, NULL },\n",
+                            $3, $5, s->length, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, $11.blank_zero, rev_expr, ref);
                 } else {
-                    fprintf(out, "    { SCR_OUTPUT_NUM, %d, %d, %d, 0, %d, %d, %d, %d, %d, %d, %d, %d, %s, NULL, NULL, &%s },\n",
-                            $3, $5, s->length, s->scale, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, rev_expr, ref);
+                    fprintf(out, "    { SCR_OUTPUT_NUM, %d, %d, %d, 0, %d, %d, %d, %d, %d, %d, %d, %d, %d, %s, NULL, NULL, &%s },\n",
+                            $3, $5, s->length, s->scale, $11.fg, $11.bg, $11.reverse, $11.highlight, $11.blink, $11.secure, $11.auto_skip, $11.blank_zero, rev_expr, ref);
                 }
                 current_screen->item_count++;
             }
@@ -1192,6 +1196,70 @@ simple_condition:
         memset(&$$, 0, sizeof($$));
         $$.left_ref = $1;
         strncpy($$.op, $2, 3); $$.op[3] = '\0';
+        $$.right_type = OP_NUM;
+        $$.right_num = 0;
+    }
+    | var_ref NOT SPACES_KW {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        strcpy($$.op, "!=");
+        $$.right_type = OP_STR;
+        $$.right_str = strdup("\"\"");
+    }
+    | var_ref NOT ZEROS_KW {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        strcpy($$.op, "!=");
+        $$.right_type = OP_NUM;
+        $$.right_num = 0;
+    }
+    | var_ref NOT rel_op NUMBER {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        if (strcmp($3, "==") == 0) strcpy($$.op, "!=");
+        else if (strcmp($3, "!=") == 0) strcpy($$.op, "==");
+        else if (strcmp($3, ">") == 0) strcpy($$.op, "<=");
+        else if (strcmp($3, "<") == 0) strcpy($$.op, ">=");
+        else if (strcmp($3, ">=") == 0) strcpy($$.op, "<");
+        else strcpy($$.op, ">");
+        $$.right_type = OP_NUM;
+        $$.right_num = $4;
+    }
+    | var_ref NOT rel_op STRING_LITERAL {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        if (strcmp($3, "==") == 0) strcpy($$.op, "!=");
+        else if (strcmp($3, "!=") == 0) strcpy($$.op, "==");
+        else if (strcmp($3, ">") == 0) strcpy($$.op, "<=");
+        else if (strcmp($3, "<") == 0) strcpy($$.op, ">=");
+        else if (strcmp($3, ">=") == 0) strcpy($$.op, "<");
+        else strcpy($$.op, ">");
+        $$.right_type = OP_STR;
+        $$.right_str = $4;
+    }
+    | var_ref NOT rel_op var_ref {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        if (strcmp($3, "==") == 0) strcpy($$.op, "!=");
+        else if (strcmp($3, "!=") == 0) strcpy($$.op, "==");
+        else if (strcmp($3, ">") == 0) strcpy($$.op, "<=");
+        else if (strcmp($3, "<") == 0) strcpy($$.op, ">=");
+        else if (strcmp($3, ">=") == 0) strcpy($$.op, "<");
+        else strcpy($$.op, ">");
+        $$.right_type = OP_VAR;
+        $$.right_ref = $4;
+    }
+    | var_ref NOT rel_op SPACES_KW {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        strcpy($$.op, (strcmp($3, "==") == 0) ? "!=" : "==");
+        $$.right_type = OP_STR;
+        $$.right_str = strdup("\"\"");
+    }
+    | var_ref NOT rel_op ZEROS_KW {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        strcpy($$.op, (strcmp($3, "==") == 0) ? "!=" : "==");
         $$.right_type = OP_NUM;
         $$.right_num = 0;
     }

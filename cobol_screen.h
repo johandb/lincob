@@ -26,6 +26,7 @@ typedef struct {
     int blink;          /* 1 = BLINK (A_BLINK) */
     int secure;         /* 1 = SECURE (toont '*' tijdens invoer) */
     int auto_skip;      /* 1 = AUTO (springt door zodra veld vol is) */
+    int blank_zero;     /* 1 = BLANK WHEN ZERO (toont spaties als getal 0 is) */
     long long *rev_ptr; /* Dynamische vlag uit COBOL (0 = normaal, 1 = reverse) */
     const char *label_text;
     char *str_ptr;

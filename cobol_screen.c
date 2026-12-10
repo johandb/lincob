@@ -126,17 +126,6 @@ static attr_t get_color_attr(int fg, int bg) {
     return COLOR_PAIR(pair_id);
 }
 
-/* Combineert kleur, REVERSE-VIDEO, HIGHLIGHT en BLINK */
-static attr_t get_field_attr(const ScreenField *f) {
-    attr_t attr = get_color_attr(f->fg, f->bg);
-    if (f->reverse || (f->rev_ptr != NULL && *(f->rev_ptr) != 0)) {
-        attr |= A_REVERSE;
-    }
-    if (f->highlight) attr |= A_BOLD;
-    if (f->blink)     attr |= A_BLINK;
-    return attr;
-}
-
 static void draw_reverse_row_bg(ScreenField *fields, int count, int target_line, attr_t attr) {
     int start_col = 1;
     int width = COLS;
@@ -183,7 +172,18 @@ static void draw_box(int line, int col, int width, int height) {
 
 /* Draw a horizontal line */
 static void draw_hline(int line, int col, int width) {
-    mvhline(line -1, col -1 , ACS_HLINE, width );
+    mvhline(line - 1, col - 1, ACS_HLINE, width);
+}
+
+/* Combineert kleur, REVERSE-VIDEO, HIGHLIGHT en BLINK */
+static attr_t get_field_attr(const ScreenField *f) {
+    attr_t attr = get_color_attr(f->fg, f->bg);
+    if (f->reverse || (f->rev_ptr != NULL && *(f->rev_ptr) != 0)) {
+        attr |= A_REVERSE;
+    }
+    if (f->highlight) attr |= A_BOLD;
+    if (f->blink)     attr |= A_BLINK;
+    return attr;
 }
 
 void cob_screen_close(void) {
@@ -209,8 +209,22 @@ void cob_screen_display(ScreenField *fields, int count, int blank_screen) {
             draw_hline(f->line, f->col, f->len);
         } else if (f->type == SCR_BLANK_LINE) {
             int start_c = (f->col > 0) ? f->col - 1 : 0;
-            move(f->line - 1, start_c);
-            clrtoeol();
+            int end_c = COLS;
+            /* Respecteer de linker- en rechterrand van een omringende SCR_BOX */
+            for (int j = 0; j < count; j++) {
+                if (fields[j].type == SCR_BOX &&
+                    f->line > fields[j].line &&
+                    f->line < fields[j].line + fields[j].height - 1) {
+                    int box_inner_start = fields[j].col;
+                    int box_inner_end = fields[j].col + fields[j].len - 2;
+                    if (start_c < box_inner_start) start_c = box_inner_start;
+                    if (end_c > box_inner_end) end_c = box_inner_end;
+                    break;
+                }
+            }
+            if (end_c > start_c) {
+                mvhline(f->line - 1, start_c, ' ', end_c - start_c);
+            }
         }
 
         if (attr) attroff(attr);
@@ -254,8 +268,12 @@ void cob_screen_display(ScreenField *fields, int count, int blank_screen) {
                 mvprintw(f->line - 1, f->col - 1, "%-*s", disp_width, f->str_ptr);
             }
         } else if ((f->type == SCR_INPUT_NUM || f->type == SCR_OUTPUT_NUM) && f->num_ptr) {
-            format_scaled_num(*(f->num_ptr), f->len, f->scale, fmt_buf, sizeof(fmt_buf));
-            mvprintw(f->line - 1, f->col - 1, "%*s", disp_width, fmt_buf);
+            if (f->blank_zero && *(f->num_ptr) == 0) {
+                mvprintw(f->line - 1, f->col - 1, "%*s", disp_width, "");
+            } else {
+                format_scaled_num(*(f->num_ptr), f->len, f->scale, fmt_buf, sizeof(fmt_buf));
+                mvprintw(f->line - 1, f->col - 1, "%*s", disp_width, fmt_buf);
+            }
         }
 
         if (attr) attroff(attr);
@@ -267,7 +285,7 @@ void cob_screen_accept(ScreenField *fields, int count) {
     ensure_screen_init();
     int input_indices[64];
     int num_inputs = 0;
-    
+
     for (int i = 0; i < count; i++) {
         if ((fields[i].type == SCR_INPUT_STR || fields[i].type == SCR_INPUT_NUM) && num_inputs < 64) {
             input_indices[num_inputs++] = i;
@@ -281,7 +299,7 @@ void cob_screen_accept(ScreenField *fields, int count) {
         } else if (ch >= KEY_F(1) && ch <= KEY_F(12)) {
             ws_crt_status = 1000 + (ch - KEY_F(1) + 1);
         } else if (ch == KEY_PPAGE) {
-            ws_crt_status = 2003; 
+            ws_crt_status = 2003;
         } else if (ch == KEY_NPAGE) {
             ws_crt_status = 2004;
         } else if (ch == KEY_UP) {
@@ -297,7 +315,7 @@ void cob_screen_accept(ScreenField *fields, int count) {
 
     int cur = 0;
     char buf[256];
-    
+
     while (1) {
         ScreenField *f = &fields[input_indices[cur]];
         attr_t col_attr = get_color_attr(f->fg, f->bg);
@@ -306,12 +324,15 @@ void cob_screen_accept(ScreenField *fields, int count) {
         if (f->type == SCR_INPUT_STR) {
             strncpy(buf, f->str_ptr, (size_t)f->len);
         } else {
-            format_scaled_num(*(f->num_ptr), f->len, f->scale, buf, sizeof(buf));
+            if (f->blank_zero && *(f->num_ptr) == 0) {
+                buf[0] = '\0';
+            } else {
+                format_scaled_num(*(f->num_ptr), f->len, f->scale, buf, sizeof(buf));
+            }
         }
 
         size_t len = strlen(buf);
         size_t pos = len;
-        /* Bij decimale velden (scale > 0) is er 1 extra karakterruimte voor de '.' */
         size_t max_len = (size_t)((f->scale > 0) ? f->len + 1 : f->len);
 
         while (1) {
@@ -395,7 +416,6 @@ void cob_screen_accept(ScreenField *fields, int count) {
                 pos++;
                 len++;
 
-                /* AUTO: spring automatisch naar het volgende invoerveld als dit veld vol is */
                 if (f->auto_skip && len == max_len && num_inputs > 1) {
                     save_field_value(f, buf);
                     if (f->secure) {
@@ -414,4 +434,3 @@ void cob_screen_accept(ScreenField *fields, int count) {
         }
     }
 }
-
