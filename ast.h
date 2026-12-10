@@ -3,49 +3,7 @@
 
 #include <stdio.h>
 
-/* Variabele-referentie (met optionele array-index voor OCCURS) */
-typedef struct {
-    char name[64];
-    char idx_var[64];
-    int idx_num;
-    int has_refmod;         /* 1 als (start:lengte) is gebruikt */
-    int refmod_start_num;   /* Vaste startpositie (1-gebaseerd) */
-    char refmod_start_var[64];
-    int refmod_len_num;     /* Vaste lengte (-1 als weggelaten, bijv. VAR(3:)) */
-    char refmod_len_var[64];
-} VarRef;
-
-/* Expressie-types en struct voor COMPUTE */
-typedef enum {
-    EXPR_NUM,
-    EXPR_DEC,
-    EXPR_VAR,
-    EXPR_BINOP,
-    EXPR_FUNC_LEN,
-    EXPR_FUNC_NUMVAL
-} ExprType;
-
-typedef struct ExprNode {
-    ExprType type;
-    union {
-        int num;
-        char *dec_str;
-        VarRef var_ref;
-        struct {
-            char op;
-            struct ExprNode *left;
-            struct ExprNode *right;
-        } binop;
-        struct {
-            int is_lit;     /* 0 = VarRef, 1 = STRING_LITERAL, 2 = geneste FuncCall */
-            char *lit_str;
-            VarRef var_ref;
-            struct FuncCall *inner_func;
-        } func_arg;        
-    } data;
-} ExprNode;
-
-/* 3. Statement-types voor de AST */
+/* Statement-types voor de AST */
 typedef enum {
     NODE_DISPLAY_STR,
     NODE_DISPLAY_VAR,
@@ -96,7 +54,49 @@ typedef enum {
     NODE_MOVE_FUNC,
 } NodeType;
 
-/* 4. Voorwaarden voor IF, PERFORM UNTIL en EVALUATE */
+/* Variabele-referentie (met optionele array-index voor OCCURS) */
+typedef struct {
+    char name[64];
+    char idx_var[64];
+    int idx_num;
+    int has_refmod;         /* 1 als (start:lengte) is gebruikt */
+    int refmod_start_num;   /* Vaste startpositie (1-gebaseerd) */
+    char refmod_start_var[64];
+    int refmod_len_num;     /* Vaste lengte (-1 als weggelaten, bijv. VAR(3:)) */
+    char refmod_len_var[64];
+} VarRef;
+
+/* Expressie-types en struct voor COMPUTE */
+typedef enum {
+    EXPR_NUM,
+    EXPR_DEC,
+    EXPR_VAR,
+    EXPR_BINOP,
+    EXPR_FUNC_LEN,
+    EXPR_FUNC_NUMVAL
+} ExprType;
+
+typedef struct ExprNode {
+    ExprType type;
+    union {
+        int num;
+        char *dec_str;
+        VarRef var_ref;
+        struct {
+            char op;
+            struct ExprNode *left;
+            struct ExprNode *right;
+        } binop;
+        struct {
+            int is_lit;     /* 0 = VarRef, 1 = STRING_LITERAL, 2 = geneste FuncCall */
+            char *lit_str;
+            VarRef var_ref;
+            struct FuncCall *inner_func;
+        } func_arg;        
+    } data;
+} ExprNode;
+
+/* Voorwaarden voor IF, PERFORM UNTIL en EVALUATE */
 typedef enum {
     COND_SIMPLE,
     COND_AND,
