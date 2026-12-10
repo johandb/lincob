@@ -143,6 +143,7 @@ static char* next_filler_name(void) {
 %token SIGN TRAILING SEPARATE
 %token <str> STRING_LITERAL IDENTIFIER PIC_PATTERN DEC_LITERAL
 %token <num> NUMBER
+%token LOW_VALUES HIGH_VALUES
 %token COMPUTE PLUS MINUS MUL DIV LPAREN RPAREN COLON
 %token AND OR 
 %token INDEXED ACCESS MODE RANDOM DYNAMIC RECORD KEY STATUS I_O
@@ -827,6 +828,14 @@ var_clauses:
         $$ = $1;
         $$.has_val = 1; $$.is_dec = 0; $$.num_val = 0; $$.str_val = NULL;
     }
+    | var_clauses VALUE LOW_VALUES {
+        $$ = $1;
+        $$.has_val = 1; $$.is_dec = 0; $$.num_val = 0; $$.str_val = strdup("\"\"");
+    }
+    | var_clauses VALUE HIGH_VALUES {
+        $$ = $1;
+        $$.has_val = 1; $$.is_dec = 0; $$.num_val = 0; $$.str_val = strdup("\"\\xFF\"");
+    }
     ;
 
 var_decl:
@@ -1296,6 +1305,34 @@ simple_condition:
         $$.right_type = OP_NUM;
         $$.right_num = 0;
     }
+    | var_ref rel_op LOW_VALUES {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        strncpy($$.op, $2, 3); $$.op[3] = '\0';
+        $$.right_type = OP_STR;
+        $$.right_str = strdup("\"\"");
+    }
+    | var_ref rel_op HIGH_VALUES {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        strncpy($$.op, $2, 3); $$.op[3] = '\0';
+        $$.right_type = OP_STR;
+        $$.right_str = strdup("\"\\xFF\"");
+    }
+    | var_ref NOT rel_op LOW_VALUES {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        strcpy($$.op, (strcmp($3, "==") == 0) ? "!=" : "==");
+        $$.right_type = OP_STR;
+        $$.right_str = strdup("\"\"");
+    }
+    | var_ref NOT rel_op HIGH_VALUES {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        strcpy($$.op, (strcmp($3, "==") == 0) ? "!=" : "==");
+        $$.right_type = OP_STR;
+        $$.right_str = strdup("\"\\xFF\"");
+    }
     | var_ref {
         Cond88Entry *c88 = find_cond88($1.name);
         if (!c88) {
@@ -1500,6 +1537,22 @@ stmt_core:
             exit(1);
         }
         $$ = new_move_num($4, 0);
+    }
+    | MOVE LOW_VALUES TO var_ref {
+        Symbol *s = find_symbol($4.name);
+        if (!s || (s->type != TYPE_STR && !s->is_group)) {
+            fprintf(stderr, "Fout op regel %d: Kan LOW-VALUES niet plaatsen in '%s'\n", yylineno, $4.name);
+            exit(1);
+        }
+        $$ = new_move_low_high($4, 0);
+    }
+    | MOVE HIGH_VALUES TO var_ref {
+        Symbol *s = find_symbol($4.name);
+        if (!s || (s->type != TYPE_STR && !s->is_group)) {
+            fprintf(stderr, "Fout op regel %d: Kan HIGH-VALUES niet plaatsen in '%s'\n", yylineno, $4.name);
+            exit(1);
+        }
+        $$ = new_move_low_high($4, 1);
     }
     | ADD arith_operand TO var_ref {
         Symbol *s = find_symbol($4.name);

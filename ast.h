@@ -53,6 +53,7 @@ typedef enum {
     NODE_ACCEPT_DATETIME,
     NODE_SEARCH,
     NODE_MOVE_FUNC,
+    NODE_MOVE_LOW_HIGH,
 } NodeType;
 
 /* Variabele-referentie (met optionele array-index voor OCCURS) */
@@ -312,6 +313,10 @@ typedef struct ASTNode {
             FuncCall func; 
             VarRef dest; 
         } move_func;
+        struct {
+            VarRef target;
+            int is_high;    /* 0 = LOW-VALUES (0x00), 1 = HIGH-VALUES (0xFF) */
+        } move_low_high;        
     } data;
 } ASTNode;
 
@@ -421,5 +426,7 @@ FuncCall make_func_call(const char *name, int has_arg, int arg_is_lit, char *arg
 FuncCall* alloc_func_call(FuncCall fc);
 ASTNode* new_move_func(FuncCall func, VarRef dest);
 DisplayItem* new_display_item_func(FuncCall func);
+
+ASTNode* new_move_low_high(VarRef target, int is_high);
 
 #endif

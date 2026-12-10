@@ -191,6 +191,12 @@
 
 "SPACES"|"SPACE"            { return SPACES_KW; }
 "ZEROS"|"ZEROES"|"ZERO"     { return ZEROS_KW; }
+"QUOTE"|"QUOTES"            { yylval.str = strdup("\"\\\"\""); return STRING_LITERAL; }
+"LOW-VALUE"     |
+"LOW-VALUES"    { return LOW_VALUES; }
+"HIGH-VALUE"    |
+"HIGH-VALUES"   { return HIGH_VALUES; }
+
 
 S?[9XZ](\([0-9]+\)|[9XZ])*(\.[9Z](\([0-9]+\)|[9Z])*)?(V9(\([0-9]+\)|9*))? { 
     yylval.str = strdup(yytext); 

@@ -321,6 +321,14 @@ ASTNode* new_move_var(VarRef src, VarRef dest) {
     return n;
 }
 
+ASTNode* new_move_low_high(VarRef target, int is_high) {
+    ASTNode *n = calloc(1, sizeof(ASTNode));
+    n->type = NODE_MOVE_LOW_HIGH;
+    n->data.move_low_high.target = target;
+    n->data.move_low_high.is_high = is_high;
+    return n;
+}
+
 ASTNode* new_add_num(const char *var_name, int num) {
     ASTNode *n = calloc(1, sizeof(ASTNode));
     n->type = NODE_ADD_NUM;
@@ -941,6 +949,32 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                             ref, ref, node->data.move_str.str);
                 }
                 gen_sync_redefines(node->data.move_str.target.name, out, indent);
+                break;
+            }
+
+            case NODE_MOVE_LOW_HIGH: {
+                Symbol *dst = find_symbol(node->data.move_low_high.target.name);
+                if (!dst) {
+                    fprintf(stderr, "Fout: Onbekende variabele '%s' in MOVE\n", node->data.move_low_high.target.name);
+                    exit(1);
+                }
+                char ref[128];
+                format_var_ref(node->data.move_low_high.target.name,
+                               node->data.move_low_high.target.idx_var,
+                               node->data.move_low_high.target.idx_num,
+                               ref);
+                int fill_byte = node->data.move_low_high.is_high ? 0xFF : 0x00;
+
+                if (dst->is_group) {
+                    fprintf(out, "memset(&%s, 0x%02X, sizeof(%s));\n", ref, fill_byte, ref);
+                } else if (dst->is_linkage) {
+                    fprintf(out, "memset(%s, 0x%02X, %d); %s[%d] = '\\0';\n",
+                            ref, fill_byte, dst->length, ref, dst->length);
+                } else {
+                    fprintf(out, "memset(%s, 0x%02X, %d); %s[%d] = '\\0';\n",
+                            ref, fill_byte, dst->length, ref, dst->length);
+                    gen_sync_redefines(node->data.move_low_high.target.name, out, indent);
+                }
                 break;
             }
 

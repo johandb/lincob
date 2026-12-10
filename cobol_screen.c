@@ -126,6 +126,14 @@ static attr_t get_color_attr(int fg, int bg) {
     return COLOR_PAIR(pair_id);
 }
 
+/* Kleur zonder achtergrond (voor niet-actieve velden met underline) */
+static attr_t get_fg_only_attr(int fg, int bg) {
+    if (!has_colors_enabled || (fg < 0 && bg < 0)) return 0;
+    int f = (fg > 0 && fg <= 7) ? fg : ((bg > 0 && bg <= 7) ? bg : 7);
+    short pair_id = (short)(f * 8 + 0 + 1); /* Voorgrond op zwarte achtergrond */
+    return COLOR_PAIR(pair_id);
+}
+
 static void draw_reverse_row_bg(ScreenField *fields, int count, int target_line, attr_t attr) {
     int start_col = 1;
     int width = COLS;
@@ -186,6 +194,20 @@ static attr_t get_field_attr(const ScreenField *f) {
     return attr;
 }
 
+/* Attribuut voor niet-actief invoerveld: alleen underline, geen gekleurde/reverse balk */
+static attr_t get_inactive_input_attr(const ScreenField *f) {
+    return get_fg_only_attr(f->fg, f->bg) | (f->highlight ? A_BOLD : 0) | (f->blink ? A_BLINK : 0) | A_UNDERLINE;
+}
+
+/* Attribuut voor actief invoerveld: als veld al achtergrondkleur heeft direct gebruiken, anders A_REVERSE */
+static attr_t get_active_input_attr(const ScreenField *f) {
+    attr_t base = get_color_attr(f->fg, f->bg) | (f->highlight ? A_BOLD : 0) | (f->blink ? A_BLINK : 0);
+    if (has_colors_enabled && f->bg > 0) {
+        return base;
+    }
+    return base | A_REVERSE;
+}
+
 void cob_screen_close(void) {
     if (screen_initialized) {
         endwin();
@@ -210,7 +232,6 @@ void cob_screen_display(ScreenField *fields, int count, int blank_screen) {
         } else if (f->type == SCR_BLANK_LINE) {
             int start_c = (f->col > 0) ? f->col - 1 : 0;
             int end_c = COLS;
-            /* Respecteer de linker- en rechterrand van een omringende SCR_BOX */
             for (int j = 0; j < count; j++) {
                 if (fields[j].type == SCR_BOX &&
                     f->line > fields[j].line &&
@@ -230,11 +251,12 @@ void cob_screen_display(ScreenField *fields, int count, int blank_screen) {
         if (attr) attroff(attr);
     }
 
-    /* 2. Vul automatisch de volledige regelachtergrond voor actieve reverse-velden */
+    /* 2. Vul alleen de volledige regelachtergrond voor output-regels met REVERSE-VIDEO */
     int done_lines[64] = {0};
     for (int i = 0; i < count; i++) {
         ScreenField *f = &fields[i];
-        if (f->type == SCR_BOX || f->type == SCR_HLINE || f->type == SCR_BLANK_LINE) continue;
+        if (f->type == SCR_BOX || f->type == SCR_HLINE || f->type == SCR_BLANK_LINE ||
+            f->type == SCR_INPUT_STR || f->type == SCR_INPUT_NUM) continue;
 
         int is_rev = (f->reverse || (f->rev_ptr != NULL && *(f->rev_ptr) != 0));
         if (is_rev && f->line >= 1 && f->line < 64 && !done_lines[f->line]) {
@@ -252,6 +274,10 @@ void cob_screen_display(ScreenField *fields, int count, int blank_screen) {
 
         int disp_width = (f->scale > 0) ? f->len + 1 : f->len;
         attr_t attr = get_field_attr(f);
+
+        if (f->type == SCR_INPUT_STR || f->type == SCR_INPUT_NUM) {
+            attr = get_inactive_input_attr(f);
+        }
 
         if (attr) attron(attr);
 
@@ -307,18 +333,41 @@ void cob_screen_accept(ScreenField *fields, int count) {
         } else if (ch == KEY_DOWN) {
             ws_crt_status = 2002;
         } else {
-            ws_crt_status = 0; /* ENTER of andere toets */
+            ws_crt_status = 0;
         }
         return;
     }
     curs_set(1);
+
+    /* Teken alle invoervelden bij start van ACCEPT als niet-actief (met A_UNDERLINE, zonder achtergrondbalk) */
+    for (int k = 0; k < num_inputs; k++) {
+        ScreenField *inp = &fields[input_indices[k]];
+        char init_buf[256] = {0};
+        size_t max_l = (size_t)((inp->scale > 0) ? inp->len + 1 : inp->len);
+        if (inp->type == SCR_INPUT_STR && inp->str_ptr) {
+            if (inp->secure) {
+                size_t slen = strlen(inp->str_ptr);
+                if (slen > max_l) slen = max_l;
+                memset(init_buf, '*', slen);
+            } else {
+                strncpy(init_buf, inp->str_ptr, max_l);
+            }
+        } else if (inp->type == SCR_INPUT_NUM && inp->num_ptr) {
+            if (!(inp->blank_zero && *(inp->num_ptr) == 0)) {
+                format_scaled_num(*(inp->num_ptr), inp->len, inp->scale, init_buf, sizeof(init_buf));
+            }
+        }
+        attr_t inact_attr = get_inactive_input_attr(inp);
+        attron(inact_attr);
+        mvprintw(inp->line - 1, inp->col - 1, "%-*s", (int)max_l, init_buf);
+        attroff(inact_attr);
+    }
 
     int cur = 0;
     char buf[256];
 
     while (1) {
         ScreenField *f = &fields[input_indices[cur]];
-        attr_t col_attr = get_color_attr(f->fg, f->bg);
         memset(buf, 0, sizeof(buf));
 
         if (f->type == SCR_INPUT_STR) {
@@ -334,6 +383,8 @@ void cob_screen_accept(ScreenField *fields, int count) {
         size_t len = strlen(buf);
         size_t pos = len;
         size_t max_len = (size_t)((f->scale > 0) ? f->len + 1 : f->len);
+        attr_t active_attr = get_active_input_attr(f);
+        attr_t inactive_attr = get_inactive_input_attr(f);
 
         while (1) {
             char disp_buf[256];
@@ -344,10 +395,10 @@ void cob_screen_accept(ScreenField *fields, int count) {
                 strcpy(disp_buf, buf);
             }
 
-            attr_t fld_attr = col_attr | (f->highlight ? A_BOLD : 0) | (f->blink ? A_BLINK : 0);
-            attron(A_UNDERLINE | fld_attr);
+            /* Actief veld: gekleurde balk / REVERSE-VIDEO zonder underline */
+            attron(active_attr);
             mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
-            attroff(A_UNDERLINE | fld_attr);
+            attroff(active_attr);
             move(f->line - 1, f->col - 1 + (int)pos);
             refresh();
 
@@ -362,16 +413,16 @@ void cob_screen_accept(ScreenField *fields, int count) {
                 pos = len;
             } else if (ch == '\t') {
                 save_field_value(f, buf);
-                if (fld_attr) attron(fld_attr);
+                attron(inactive_attr);
                 mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
-                if (fld_attr) attroff(fld_attr);
+                attroff(inactive_attr);
                 cur = (cur + 1) % num_inputs;
                 break;
             } else if (ch == KEY_DOWN) {
                 save_field_value(f, buf);
-                if (fld_attr) attron(fld_attr);
+                attron(inactive_attr);
                 mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
-                if (fld_attr) attroff(fld_attr);
+                attroff(inactive_attr);
                 if (num_inputs == 1) {
                     refresh();
                     ws_crt_status = 2002;
@@ -381,9 +432,9 @@ void cob_screen_accept(ScreenField *fields, int count) {
                 break;
             } else if (ch == KEY_UP) {
                 save_field_value(f, buf);
-                if (fld_attr) attron(fld_attr);
+                attron(inactive_attr);
                 mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
-                if (fld_attr) attroff(fld_attr);
+                attroff(inactive_attr);
                 if (num_inputs == 1) {
                     refresh();
                     ws_crt_status = 2001;
@@ -393,18 +444,24 @@ void cob_screen_accept(ScreenField *fields, int count) {
                 break;
             } else if (ch == '\n' || ch == KEY_ENTER) {
                 save_field_value(f, buf);
-                if (fld_attr) attron(fld_attr);
+                attron(inactive_attr);
                 mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
-                if (fld_attr) attroff(fld_attr);
+                attroff(inactive_attr);
                 refresh();
                 ws_crt_status = 0;
                 return;
             } else if (ch == 27) {
                 save_field_value(f, buf);
+                attron(inactive_attr);
+                mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
+                attroff(inactive_attr);
                 ws_crt_status = 2005;
                 return;
             } else if (ch >= KEY_F(1) && ch <= KEY_F(12)) {
                 save_field_value(f, buf);
+                attron(inactive_attr);
+                mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
+                attroff(inactive_attr);
                 ws_crt_status = 1000 + (ch - KEY_F(1) + 1);
                 return;
             } else if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
@@ -441,9 +498,9 @@ void cob_screen_accept(ScreenField *fields, int count) {
                     } else {
                         strcpy(disp_buf, buf);
                     }
-                    if (fld_attr) attron(fld_attr);
+                    attron(inactive_attr);
                     mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
-                    if (fld_attr) attroff(fld_attr);
+                    attroff(inactive_attr);
                     cur = (cur + 1) % num_inputs;
                     break;
                 }

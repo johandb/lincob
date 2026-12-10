@@ -32,4 +32,6 @@ const char* cob_func_lower_case(const char *src);
 const char* cob_func_trim(const char *src);
 long long cob_func_numval(const char *src, int target_scale);
 
+void rename_crud(char *out_file);
+
 #endif

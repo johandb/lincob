@@ -85,6 +85,8 @@
        01  WS-INP-FLD-DEC           PIC 9(2)  VALUE 0.
        01  WS-INP-FLD-KEY           PIC X(1)  VALUE "N".
 
+       01  WS-BUILDER-TITLE         PIC X(20) VALUE "Application Builder".
+
        LINKAGE SECTION.
        01  LS-DICT-NAME             PIC X(8).
        01  LS-DICT-DESC             PIC X(40).
@@ -182,7 +184,7 @@
            05 LINE 18 COL 12 PIC X(65) FROM WS-MESSAGE FOREGROUND-COLOR 6 HIGHLIGHT.
 
            05 HLINE LINE 20 COL 2 WIDTH 78 FOREGROUND-COLOR 2.
-           05 LINE 21 COL 3 VALUE "[F2] Veld Toevoegen   [F8] Veld Verwijderen   [ESC] Terug"
+           05 LINE 21 COL 3 VALUE "[F2] Veld  [F6] Application Builder  [F8] Del  [ESC] Terug"
               FOREGROUND-COLOR 2 HIGHLIGHT.
 
        01  NIEUW-VELD-SCREEN.
@@ -384,7 +386,7 @@
        OPEN-FIELD-MANAGER.
            MOVE 1 TO WS-SEL-FLD.
            PERFORM LOAD-FIELDS.
-           MOVE "F2: Veld toevoegen | F8: Veld verwijderen | ESC: Terug"
+           MOVE "F2: Veld | F6: Application Builder | F8: Verwijder | ESC: Terug"
              TO WS-MESSAGE.
            MOVE 0 TO WS-FLD-KLAAR.
 
@@ -408,12 +410,25 @@
                        END-IF
                    WHEN KEY-F2
                        PERFORM NIEUW-VELD-DIALOOG
+                   WHEN KEY-F6
+                       IF WS-AANTAL-FLDS > 0
+                           CALL "APP-BUILDER" USING WS-ACT-DICT
+                                                    WS-ACT-TABLE
+                                                    WS-ACT-TABLE-DESC
+                                                    WS-BUILDER-TITLE
+                           SET KEY-ENTER TO TRUE
+                           MOVE "Terug uit Application Builder." TO WS-MESSAGE
+                       ELSE
+                           MOVE "Voeg eerst minimaal 1 veld toe voor Application Builder."
+                             TO WS-MESSAGE
+                       END-IF
                    WHEN KEY-F8
                        IF WS-AANTAL-FLDS > 0
                            PERFORM VERWIJDER-VELD
                        END-IF
                END-EVALUATE
            END-PERFORM.
+           SET KEY-ENTER TO TRUE.
            MOVE "Terug in tabellenoverzicht." TO WS-MESSAGE.
 
        LOAD-FIELDS.
