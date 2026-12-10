@@ -143,7 +143,7 @@ static char* next_filler_name(void) {
 %token COMPUTE PLUS MINUS MUL DIV LPAREN RPAREN COLON
 %token AND OR 
 %token INDEXED ACCESS MODE RANDOM DYNAMIC RECORD KEY STATUS I_O
-%token INVALID NEXT REWRITE DELETE START
+%token INVALID NEXT PREVIOUS REWRITE DELETE START
 %token END_WRITE END_REWRITE END_DELETE END_START
 %token SCREEN BLANK COLUMN USING ACCEPT
 %token FOREGROUND_COLOR BACKGROUND_COLOR BOX HLINE WIDTH HEIGHT REVERSE_VIDEO
@@ -1618,6 +1618,18 @@ stmt_core:
         $$ = new_read_next($2, $7, $11);
         free($2);
     }
+    | READ IDENTIFIER PREVIOUS opt_record_kw {
+        $$ = new_read_previous($2, NULL, NULL);
+        free($2);
+    }
+    | READ IDENTIFIER PREVIOUS opt_record_kw AT END_KW inner_statements END_READ {
+        $$ = new_read_previous($2, $7, NULL);
+        free($2);
+    }
+    | READ IDENTIFIER PREVIOUS opt_record_kw AT END_KW inner_statements NOT AT END_KW inner_statements END_READ {
+        $$ = new_read_previous($2, $7, $11);
+        free($2);
+    }
     | START IDENTIFIER KEY opt_is start_op IDENTIFIER INVALID KEY inner_statements END_START {
         $$ = new_start_indexed($2, $5, $6, $9, NULL);
         free($2); free($6);
@@ -1745,6 +1757,8 @@ start_op:
     EQ   { $$ = 1; } /* COB_START_EQ */
     | GT { $$ = 2; } /* COB_START_GT */
     | GE { $$ = 3; } /* COB_START_GE */
+    | LT { $$ = 4; } /* COB_START_LT */
+    | LE { $$ = 5; } /* COB_START_LE */
     ;
 
 expr:

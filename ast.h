@@ -42,6 +42,7 @@ typedef enum {
     NODE_DELETE_INDEXED,
     NODE_READ_RANDOM,
     NODE_READ_NEXT,
+    NODE_READ_PREVIOUS,
     NODE_START_INDEXED,
     NODE_STRING,
     NODE_UNSTRING,
@@ -370,6 +371,7 @@ ASTNode* new_rewrite_indexed(const char *record_var, ASTNode *invalid_b, ASTNode
 ASTNode* new_delete_indexed(const char *file_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
 ASTNode* new_read_random(const char *file_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
 ASTNode* new_read_next(const char *file_name, ASTNode *at_end_b, ASTNode *not_at_end_b);
+ASTNode* new_read_previous(const char *file_name, ASTNode *at_end_b, ASTNode *not_at_end_b);
 ASTNode* new_start_indexed(const char *file_name, int op, const char *key_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
 
 void generate_c_code(ASTNode *root, FILE *out);

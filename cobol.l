@@ -58,6 +58,7 @@
 "I-O"               { return I_O; }
 "INVALID"           { return INVALID; }
 "NEXT"              { return NEXT; }
+"PREVIOUS"          { return PREVIOUS; }
 "REWRITE"           { return REWRITE; }
 "DELETE"            { return DELETE; }
 "START"             { return START; }

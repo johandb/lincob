@@ -55,6 +55,15 @@ static void node_set_next_leaf(uint8_t *p, uint64_t nxt) {
     memcpy(p + 8, &nxt, 8);
 }
 
+static uint64_t node_prev_leaf(const uint8_t *p) {
+    uint64_t prv;
+    memcpy(&prv, p + 16, 8);
+    return prv;
+}
+static void node_set_prev_leaf(uint8_t *p, uint64_t prv) {
+    memcpy(p + 16, &prv, 8);
+}
+
 static uint8_t* leaf_entry_ptr(uint8_t *p, uint16_t idx, uint32_t klen, uint32_t rlen) {
     return p + NODE_HEADER_SIZE + idx * (klen + rlen);
 }
@@ -148,6 +157,53 @@ void cob_bt_open(CobolBTreeFile *f, const char *filename, const char *mode,
     set_status(f, "00");
 }
 
+static bool step_forward(CobolBTreeFile *f, char *record) {
+    uint8_t page[PAGE_SIZE];
+    while (f->cur_leaf_offset != 0) {
+        read_page(f->fp, f->cur_leaf_offset, page);
+        uint16_t n = node_num_keys(page);
+
+        if (f->cur_key_index < n) {
+            if (record) {
+                uint8_t *entry = leaf_entry_ptr(page, f->cur_key_index, f->hdr.key_len, f->hdr.rec_len);
+                memcpy(record, entry + f->hdr.key_len, f->hdr.rec_len);
+            }
+            f->cur_key_index++;
+            return true;
+        } else {
+            f->cur_leaf_offset = node_next_leaf(page);
+            f->cur_key_index = 0;
+        }
+    }
+    return false;
+}
+
+static bool step_backward(CobolBTreeFile *f, char *record) {
+    uint8_t page[PAGE_SIZE];
+    while (f->cur_leaf_offset != 0) {
+        read_page(f->fp, f->cur_leaf_offset, page);
+
+        if (f->cur_key_index > 0) {
+            f->cur_key_index--;
+            if (record) {
+                uint8_t *entry = leaf_entry_ptr(page, f->cur_key_index, f->hdr.key_len, f->hdr.rec_len);
+                memcpy(record, entry + f->hdr.key_len, f->hdr.rec_len);
+            }
+            return true;
+        } else {
+            uint64_t prv = node_prev_leaf(page);
+            if (prv == 0) {
+                f->cur_leaf_offset = 0;
+                break;
+            }
+            f->cur_leaf_offset = prv;
+            read_page(f->fp, prv, page);
+            f->cur_key_index = node_num_keys(page);
+        }
+    }
+    return false;
+}
+
 static bool insert_recursive(CobolBTreeFile *f, uint64_t node_off, const char *key, const char *record,
                              uint8_t *up_key, uint64_t *right_child, bool *duplicate) {
     uint8_t page[PAGE_SIZE];
@@ -196,11 +252,20 @@ static bool insert_recursive(CobolBTreeFile *f, uint64_t node_off, const char *k
         node_set_num_keys(new_page, n - split);
         memcpy(new_page + NODE_HEADER_SIZE, temp + split * entry_sz, (n - split) * entry_sz);
 
-        node_set_next_leaf(new_page, node_next_leaf(page));
+        uint64_t old_next = node_next_leaf(page);
+        node_set_next_leaf(new_page, old_next);
+        node_set_prev_leaf(new_page, node_off);
         node_set_next_leaf(page, new_leaf_off);
 
         write_page(f->fp, node_off, page);
         write_page(f->fp, new_leaf_off, new_page);
+
+        if (old_next != 0) {
+            uint8_t next_p[PAGE_SIZE];
+            read_page(f->fp, old_next, next_p);
+            node_set_prev_leaf(next_p, new_leaf_off);
+            write_page(f->fp, old_next, next_p);
+        }
 
         memcpy(up_key, temp + split * entry_sz, klen);
         *right_child = new_leaf_off;
@@ -321,23 +386,29 @@ void cob_bt_read_random(CobolBTreeFile *f, char *record) {
 }
 
 void cob_bt_read_next(CobolBTreeFile *f, char *record) {
-    uint8_t page[PAGE_SIZE];
-    while (f->cur_leaf_offset != 0) {
-        read_page(f->fp, f->cur_leaf_offset, page);
-        uint16_t n = node_num_keys(page);
-
-        if (f->cur_key_index < n) {
-            uint8_t *entry = leaf_entry_ptr(page, f->cur_key_index, f->hdr.key_len, f->hdr.rec_len);
-            memcpy(record, entry + f->hdr.key_len, f->hdr.rec_len);
-            f->cur_key_index++;
-            set_status(f, "00");
-            return;
-        } else {
-            f->cur_leaf_offset = node_next_leaf(page);
-            f->cur_key_index = 0;
-        }
+    if (f->last_dir == -1) {
+        step_forward(f, NULL); /* Sla het laatst gelezen PREVIOUS-record over */
     }
-    set_status(f, "10");
+    if (step_forward(f, record)) {
+        f->last_dir = 1;
+        set_status(f, "00");
+    } else {
+        f->last_dir = 0;
+        set_status(f, "10");
+    }
+}
+
+void cob_bt_read_previous(CobolBTreeFile *f, char *record) {
+    if (f->last_dir == 1) {
+        step_backward(f, NULL); /* Sla het laatst gelezen NEXT-record over */
+    }
+    if (step_backward(f, record)) {
+        f->last_dir = -1;
+        set_status(f, "00");
+    } else {
+        f->last_dir = 0;
+        set_status(f, "10");
+    }
 }
 
 void cob_bt_start(CobolBTreeFile *f, const char *record, int op) {
@@ -352,6 +423,38 @@ void cob_bt_start(CobolBTreeFile *f, const char *record, int op) {
         uint16_t n = node_num_keys(page);
 
         if (node_is_leaf(page)) {
+            /* Achterwaarts zoeken: vind de grootste sleutel die < of <= key is */
+            if (op == COB_START_LT || op == COB_START_LE) {
+                for (int i = (int)n - 1; i >= 0; i--) {
+                    uint8_t *entry = leaf_entry_ptr(page, (uint16_t)i, klen, rlen);
+                    int cmp = compare_keys(f, entry, key);
+                    bool match = (op == COB_START_LT) ? (cmp < 0) : (cmp <= 0);
+                    if (match) {
+                        f->cur_leaf_offset = curr;
+                        f->cur_key_index = (uint16_t)(i + 1);
+                        set_status(f, "00");
+                        return;
+                    }
+                }
+                /* Niet in deze leaf; loop terug via prev_leaf en sla lege pagina's over */
+                uint64_t prv = node_prev_leaf(page);
+                while (prv != 0) {
+                    uint8_t prev_p[PAGE_SIZE];
+                    read_page(f->fp, prv, prev_p);
+                    uint16_t pn = node_num_keys(prev_p);
+                    if (pn > 0) {
+                        f->cur_leaf_offset = prv;
+                        f->cur_key_index = pn;
+                        set_status(f, "00");
+                        return;
+                    }
+                    prv = node_prev_leaf(prev_p);
+                }
+                set_status(f, "23");
+                return;
+            }
+
+            /* Voorwaarts zoeken: =, >, >= */
             for (uint16_t i = 0; i < n; i++) {
                 uint8_t *entry = leaf_entry_ptr(page, i, klen, rlen);
                 int cmp = compare_keys(f, entry, key);
@@ -368,19 +471,33 @@ void cob_bt_start(CobolBTreeFile *f, const char *record, int op) {
                     return;
                 }
             }
-            uint64_t nxt = node_next_leaf(page);
-            if ((op == COB_START_GT || op == COB_START_GE) && nxt != 0) {
-                f->cur_leaf_offset = nxt;
-                f->cur_key_index = 0;
-                set_status(f, "00");
-                return;
+            if (op == COB_START_GT || op == COB_START_GE) {
+                uint64_t nxt = node_next_leaf(page);
+                while (nxt != 0) {
+                    uint8_t next_p[PAGE_SIZE];
+                    read_page(f->fp, nxt, next_p);
+                    if (node_num_keys(next_p) > 0) {
+                        f->cur_leaf_offset = nxt;
+                        f->cur_key_index = 0;
+                        set_status(f, "00");
+                        return;
+                    }
+                    nxt = node_next_leaf(next_p);
+                }
             }
             set_status(f, "23");
             return;
         } else {
             uint16_t pos = 0;
-            while (pos < n && compare_keys(f, key, internal_key_ptr(page, pos, klen)) >= 0) {
-                pos++;
+            if (op == COB_START_LT || op == COB_START_LE) {
+                /* Bij < of <= mag de gezochte sleutel ook in de linker-subboom liggen als key == separator */
+                while (pos < n && compare_keys(f, key, internal_key_ptr(page, pos, klen)) > 0) {
+                    pos++;
+                }
+            } else {
+                while (pos < n && compare_keys(f, key, internal_key_ptr(page, pos, klen)) >= 0) {
+                    pos++;
+                }
             }
             curr = internal_get_child(page, pos, klen);
         }

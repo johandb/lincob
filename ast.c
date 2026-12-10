@@ -152,6 +152,10 @@ ASTNode* new_read_next(const char *file_name, ASTNode *at_end_b, ASTNode *not_at
     return make_idx_io(NODE_READ_NEXT, file_name, at_end_b, not_at_end_b);
 }
 
+ASTNode* new_read_previous(const char *file_name, ASTNode *at_end_b, ASTNode *not_at_end_b) {
+    return make_idx_io(NODE_READ_PREVIOUS, file_name, at_end_b, not_at_end_b);
+}
+
 ASTNode* new_start_indexed(const char *file_name, int op, const char *key_name, ASTNode *invalid_b, ASTNode *not_invalid_b) {
     ASTNode *n = calloc(1, sizeof(ASTNode));
     n->type = NODE_START_INDEXED;
@@ -1443,6 +1447,16 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 break;
             }
 
+            case NODE_READ_PREVIOUS: {
+                FileEntry *f = find_file(node->data.idx_io.target_name);
+                Symbol *rec = find_symbol(f->record_var);
+                char st_expr[128];
+                get_status_c_expr(f, st_expr);
+                fprintf(out, "cob_bt_read_previous(&%s, (char *)&%s);\n", f->c_fp_name, rec->c_name);
+                gen_status_branch(out, indent, st_expr, "10", node->data.idx_io.invalid_branch, node->data.idx_io.not_invalid_branch);
+                break;
+            }
+
             case NODE_START_INDEXED: {
                 FileEntry *f = find_file(node->data.start_stmt.file_name);
                 Symbol *rec = find_symbol(f->record_var);
@@ -1505,6 +1519,11 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                         format_func_call(p->func_call, fexpr, sizeof(fexpr));
                         fprintf(out, "{ %s, %s, %s },\n", fexpr, dtype, dstr);
                     } else {
+                        Symbol *psym = find_symbol(p->var_ref.name);
+                        if (!psym || psym->type != TYPE_STR) {
+                            fprintf(stderr, "Error: Variable '%s' in STRING must be a textfield (PIC X)\n", p->var_ref.name);
+                            exit(1);
+                        }
                         char sref[512];
                         format_str_source(p->var_ref, sref, sizeof(sref));
                         fprintf(out, "{ %s, %s, %s },\n", sref, dtype, dstr);

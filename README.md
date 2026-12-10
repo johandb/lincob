@@ -17,9 +17,9 @@
 - **Structured Control Flow**: `IF / ELSE / END-IF`, `EVALUATE / WHEN / WHEN OTHER`, `EVALUATE TRUE`, `PERFORM` (`UNTIL`, `VARYING`, `N TIMES`, and paragraph calls), and `EXIT PARAGRAPH`.
 - **String Manipulation & Intrinsic Functions**: `STRING ... DELIMITED BY`, `UNSTRING ... DELIMITED BY`, `INSPECT ... TALLYING / REPLACING` (`ALL`, `LEADING`, `FIRST`, `CHARACTERS`), reference modification `VAR(start:len)`, and intrinsic functions (`FUNCTION UPPER-CASE`, `LOWER-CASE`, `TRIM`, `LENGTH`, `NUMVAL`, `CURRENT-DATE`).
 
-### File I/O & B-Tree Indexed Storage
+### File I/O & Bidirectional B-Tree Indexed Storage
 - **`LINE SEQUENTIAL` Files**: Fixed-width record reading and writing (`OPEN INPUT/OUTPUT/EXTEND`, `READ ... AT END`, `WRITE`, `CLOSE`) with `FILE STATUS` tracking.
-- **`INDEXED` Files**: Built-in paged B-Tree engine (`cobol_btree.c`) supporting `SEQUENTIAL`, `RANDOM`, and `DYNAMIC` access modes (`WRITE`, `REWRITE`, `DELETE`, `READ`, `READ NEXT`, `START` with `=`, `>`, `>=`, and `INVALID KEY`).
+- **`INDEXED` Files**: Built-in doubly-linked paged B-Tree engine (`cobol_btree.c`) supporting `SEQUENTIAL`, `RANDOM`, and `DYNAMIC` access modes (`WRITE`, `REWRITE`, `DELETE`, `READ`, `READ NEXT`, `READ PREVIOUS`, `START` with `=`, `>`, `>=`, `<`, `<=`, and `INVALID KEY`), including COBOL-standard direction switching between `READ NEXT` and `READ PREVIOUS`.
 
 ## Screen Section & Interactive Overview Screens
 
@@ -185,7 +185,7 @@ Use the `./lincob` wrapper script to transpile and compile one or more COBOL fil
 ├── ast.h / ast.c      # Abstract Syntax Tree and C code generator
 ├── symtab.h / symtab.c# Symbol table, 88-levels, REDEFINES, and file registry
 ├── preproc.c          # Preprocessor for COPY statements and source normalization
-├── cobol_btree.h/.c   # B-Tree runtime for INDEXED file organization
+├── cobol_btree.h/.c   # Doubly-linked B-Tree runtime for INDEXED file organization
 ├── cobol_screen.h/.c  # ncurses runtime for SCREEN SECTION
 └── cobol_string.h/.c  # Runtime helpers for STRING, UNSTRING, INSPECT, and intrinsic functions
 ```
