@@ -1,6 +1,6 @@
 # LinCob — A COBOL-to-C Compiler
 
-**LinCob** is a lightweight, fast COBOL-to-C transpiler written in C using **Flex** and **Bison**. It translates COBOL source code (including `COPY` directives and multi-module subprograms) into clean, standalone C code and compiles it directly into native executables via GCC.
+**LinCob** is a lightweight, fast COBOL-to-C transpiler written in C using **Flex** and **Bison**. It translates COBOL source code (including `COPY ... REPLACING` directives and multi-module subprograms) into clean, standalone C code and compiles it directly into native executables via GCC.
 
 ## Key Features
 
@@ -9,20 +9,21 @@
 - **Separate Sign Clauses**: Full support for both `SIGN IS LEADING SEPARATE` and `SIGN IS TRAILING SEPARATE` (including optional `IS` and `CHARACTER` keywords) in `FILE SECTION` and `WORKING-STORAGE SECTION`.
 - **Group Records & `REDEFINES`**: Automatic synchronization between redefined group structures and underlying elementary fields.
 - **Tables & Searching**: Single-dimensional arrays (`OCCURS n TIMES`) with `INDEXED BY`, `SET ... UP/DOWN BY`, and sequential `SEARCH ... WHEN ... END-SEARCH`.
-- **Condition Names (`88`-levels)**: Conditional evaluation (`IF VALID-STATUS`, `IF NOT VALID-STATUS`) and `SET ... TO TRUE`.
-- **Copybooks (`COPY`)**: Built-in preprocessor supporting `COPY` statements with configurable search paths (`-I` / `COBOL_CPY_PATH`).
+- **Condition Names (`88`-levels) & Figurative Constants**: Conditional evaluation (`IF VALID-STATUS`, `IF NOT VALID-STATUS`), `SET ... TO TRUE`, and direct comparisons with `SPACES` and `ZEROS` (`IF WS-FIELD = SPACES`).
+- **Copybooks (`COPY`)**: Built-in preprocessor supporting nested `COPY` statements, `REPLACING ==...== BY ==...==`, and configurable search paths (`-I` / `COBOL_CPY_PATH`).
 
-### Arithmetic & Control Flow
+### Arithmetic, Strings & Control Flow
 - **Full Arithmetic Suite**: `ADD`, `SUBTRACT`, `MULTIPLY`, `DIVIDE`, and `COMPUTE` supporting integers, decimal literals, variables, `OCCURS` table elements, and `GIVING` clauses across mixed decimal scales.
-- **Structured Control Flow**: `IF / ELSE / END-IF`, `EVALUATE / WHEN / WHEN OTHER`, `EVALUATE TRUE`, and `PERFORM` (`UNTIL`, `VARYING`, `N TIMES`, and paragraph calls).
+- **Structured Control Flow**: `IF / ELSE / END-IF`, `EVALUATE / WHEN / WHEN OTHER`, `EVALUATE TRUE`, `PERFORM` (`UNTIL`, `VARYING`, `N TIMES`, and paragraph calls), and `EXIT PARAGRAPH`.
+- **String Manipulation & Intrinsic Functions**: `STRING ... DELIMITED BY`, `UNSTRING ... DELIMITED BY`, `INSPECT ... TALLYING / REPLACING` (`ALL`, `LEADING`, `FIRST`, `CHARACTERS`), reference modification `VAR(start:len)`, and intrinsic functions (`FUNCTION UPPER-CASE`, `LOWER-CASE`, `TRIM`, `LENGTH`, `NUMVAL`, `CURRENT-DATE`).
 
 ### File I/O & B-Tree Indexed Storage
 - **`LINE SEQUENTIAL` Files**: Fixed-width record reading and writing (`OPEN INPUT/OUTPUT/EXTEND`, `READ ... AT END`, `WRITE`, `CLOSE`) with `FILE STATUS` tracking.
-- **`INDEXED` Files**: Built-in B-Tree engine (`cobol_btree.c`) supporting `SEQUENTIAL`, `RANDOM`, and `DYNAMIC` access modes (`WRITE`, `REWRITE`, `DELETE`, `READ`, `READ NEXT`, `START` with `=`, `>`, `>=`, and `INVALID KEY`).
+- **`INDEXED` Files**: Built-in paged B-Tree engine (`cobol_btree.c`) supporting `SEQUENTIAL`, `RANDOM`, and `DYNAMIC` access modes (`WRITE`, `REWRITE`, `DELETE`, `READ`, `READ NEXT`, `START` with `=`, `>`, `>=`, and `INVALID KEY`).
 
 ## Screen Section & Interactive Overview Screens
 
-`lincob` supports building responsive, flicker-free terminal interfaces directly in COBOL without external screen generators. Using `OCCURS` on `FROM` fields combined with `REVERSE-VIDEO USING`, you can build scrollable record browsers with row highlighting, pagination, and detail drill-downs.
+`lincob` supports building responsive, flicker-free terminal interfaces directly in COBOL without external screen generators. Using `OCCURS` on `FROM` or `USING` fields combined with `REVERSE-VIDEO USING`, `cobol_screen.c` automatically spans the full inner row width (respecting surrounding `BOX` borders) to create seamless, full-row selection bars for scrollable record browsers and detail drill-downs.
 
 ![Customer Overview Screen](docs/overview.png)
 
@@ -42,7 +43,7 @@
 | `KEY-PAGEDOWN` | `2004` | Page Down |
 | `KEY-ESC` | `2005` | Escape |
 
-### Example: Scrollable Overview Screen with Reverse Selection
+### Example: Scrollable Overview Screen with Full-Row Reverse Selection
 
 ```cobol
        SCREEN SECTION.
@@ -51,30 +52,31 @@
            05  BOX LINE 1 COLUMN 2 WIDTH 78 HEIGHT 24
                FOREGROUND-COLOR 6.
            05  LINE 2 COLUMN 4 VALUE "CUSTOMER VIEW"
-               FOREGROUND-COLOR 3.
+               FOREGROUND-COLOR 3 HIGHLIGHT.
            05  LINE 2 COLUMN 56 VALUE "Total:"
                FOREGROUND-COLOR 7.
            05  LINE 2 COLUMN 64 PIC 9(4) FROM WS-TOTAAL-RECORDS
                FOREGROUND-COLOR 6.
-           05  LINE 3 COLUMN 4
+           05  HLINE LINE 3 COLUMN 3 WIDTH 76 FOREGROUND-COLOR 6.
+           05  LINE 4 COLUMN 4
                VALUE "Cust #   Name                           City                 Amount   St"
                FOREGROUND-COLOR 6.
-           05  LINE 4 COLUMN 4 PIC 9(08) FROM WS-S-ID(1) OCCURS 20
+           05  LINE 5 COLUMN 4 PIC 9(08) FROM WS-S-ID(1) OCCURS 18
                FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
-           05  LINE 4 COLUMN 13 PIC X(30) FROM WS-S-NAAM(1) OCCURS 20
+           05  LINE 5 COLUMN 13 PIC X(30) FROM WS-S-NAAM(1) OCCURS 18
                FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
-           05  LINE 4 COLUMN 44 PIC X(20) FROM WS-S-PLAATS(1) OCCURS 20
+           05  LINE 5 COLUMN 44 PIC X(20) FROM WS-S-PLAATS(1) OCCURS 18
                FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
-           05  LINE 4 COLUMN 65 PIC S9(07)V99 FROM WS-S-SALDO(1) OCCURS 20
+           05  LINE 5 COLUMN 65 PIC S9(07)V99 FROM WS-S-SALDO(1) OCCURS 18
                FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
-           05  LINE 4 COLUMN 77 PIC X(01) FROM WS-S-STATUS(1) OCCURS 20
+           05  LINE 5 COLUMN 77 PIC X(01) FROM WS-S-STATUS(1) OCCURS 18
                FOREGROUND-COLOR 7 REVERSE-VIDEO USING WS-IS-SEL.
            05  LINE 24 COLUMN 4
                VALUE "UP/DOWN = Line | PgUp/PgDn = Page | ENTER = Detail | ESC = Stop"
                FOREGROUND-COLOR 6.
 ```
 
-In the `PROCEDURE DIVISION`, navigation can be handled cleanly using the built-in Level-88 condition names:
+In the `PROCEDURE DIVISION`, navigation can be handled cleanly using the built-in Level-88 condition names and `EXIT PARAGRAPH`:
 
 ```cobol
            PERFORM UNTIL KEY-ESC
@@ -98,11 +100,10 @@ In the `PROCEDURE DIVISION`, navigation can be handled cleanly using the built-i
            END-PERFORM.
 ```
 
-### Terminal UI, Strings & Subprograms
-- **`SCREEN SECTION`**: Full terminal forms powered by `ncurses` (`cobol_screen.c`) supporting `BLANK SCREEN`, `BOX`, labels, colored fields (`FOREGROUND-COLOR` / `BACKGROUND-COLOR`), `USING` (input), and `FROM` (output).
+### Terminal UI & Subprograms
+- **Rich `SCREEN SECTION` Controls**: Powered by `ncurses` (`cobol_screen.c`), supporting `BLANK SCREEN`, `BLANK LINE`, `BOX`, `HLINE`, labels, `USING` (input), `FROM` (output), `FOREGROUND-COLOR` / `BACKGROUND-COLOR`, automatic full-row `REVERSE-VIDEO`, `HIGHLIGHT`, `BLINK`, `SECURE` (masked password input), and `AUTO` / `AUTO-SKIP` (automatic field advance when full).
 - **Aligned Console Output**: `DISPLAY` automatically pads alphanumeric fields to their `PIC` width and right-aligns signed decimal numbers into clean columns.
-- **String Manipulation**: `STRING ... DELIMITED BY`, `UNSTRING ... DELIMITED BY`, and `INSPECT ... TALLYING / REPLACING` (`ALL`, `LEADING`, `FIRST`, `CHARACTERS`).
-- **Modular Subprograms**: `LINKAGE SECTION`, `PROCEDURE DIVISION USING`, `CALL ... USING BY REFERENCE / BY CONTENT`, `EXIT PROGRAM`, and `GOBACK`.
+- **Modular Subprograms**: `LINKAGE SECTION`, `PROCEDURE DIVISION USING`, `CALL ... USING BY REFERENCE / BY CONTENT`, `EXIT PROGRAM`, `EXIT PARAGRAPH`, and `GOBACK`.
 
 ---
 
@@ -186,5 +187,5 @@ Use the `./lincob` wrapper script to transpile and compile one or more COBOL fil
 ├── preproc.c          # Preprocessor for COPY statements and source normalization
 ├── cobol_btree.h/.c   # B-Tree runtime for INDEXED file organization
 ├── cobol_screen.h/.c  # ncurses runtime for SCREEN SECTION
-└── cobol_string.h/.c  # Runtime helpers for STRING, UNSTRING, and INSPECT
+└── cobol_string.h/.c  # Runtime helpers for STRING, UNSTRING, INSPECT, and intrinsic functions
 ```
