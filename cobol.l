@@ -20,6 +20,10 @@
 "HLINE"             { return HLINE; }    
 "WIDTH"             { return WIDTH; }
 "HEIGHT"            { return HEIGHT; }
+"HIGHLIGHT"         { return HIGHLIGHT; }
+"BLINK"             { return BLINK; }
+"SECURE"            { return SECURE; }
+"AUTO"|"AUTO-SKIP"  { return AUTO_SKIP; }
 
 "ENVIRONMENT"       { return ENVIRONMENT; }
 "INPUT-OUTPUT"      { return INPUT_OUTPUT; }
@@ -139,6 +143,7 @@
 "CONTENT"           { return CONTENT; }
 "EXIT"              { return EXIT_KW; }
 "PROGRAM"           { return PROGRAM_KW; }
+"PARAGRAPH"         { return PARAGRAPH_KW; }
 "GOBACK"            { return GOBACK; }
 
 "STRING"            { return STRING_KW; }

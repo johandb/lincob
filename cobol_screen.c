@@ -126,6 +126,39 @@ static attr_t get_color_attr(int fg, int bg) {
     return COLOR_PAIR(pair_id);
 }
 
+/* Combineert kleur, REVERSE-VIDEO, HIGHLIGHT en BLINK */
+static attr_t get_field_attr(const ScreenField *f) {
+    attr_t attr = get_color_attr(f->fg, f->bg);
+    if (f->reverse || (f->rev_ptr != NULL && *(f->rev_ptr) != 0)) {
+        attr |= A_REVERSE;
+    }
+    if (f->highlight) attr |= A_BOLD;
+    if (f->blink)     attr |= A_BLINK;
+    return attr;
+}
+
+static void draw_reverse_row_bg(ScreenField *fields, int count, int target_line, attr_t attr) {
+    int start_col = 1;
+    int width = COLS;
+
+    /* Zoek of deze regel binnen een SCR_BOX valt voor de exacte binnenbreedte */
+    for (int i = 0; i < count; i++) {
+        if (fields[i].type == SCR_BOX &&
+            target_line > fields[i].line &&
+            target_line < fields[i].line + fields[i].height - 1) {
+            start_col = fields[i].col + 1;
+            width = fields[i].len - 2;
+            break;
+        }
+    }
+
+    if (width > 0) {
+        attron(attr);
+        mvhline(target_line - 1, start_col - 1, ' ', width);
+        attroff(attr);
+    }
+}
+
 /* Tekent een strak kader met ncurses lijntekens */
 static void draw_box(int line, int col, int width, int height) {
     if (width < 2 || height < 2) return;
@@ -164,26 +197,62 @@ void cob_screen_display(ScreenField *fields, int count, int blank_screen) {
     ensure_screen_init();
     if (blank_screen) erase();
 
-    char fmt_buf[128];
+    /* 1. Teken eerst kaders, horizontale lijnen en BLANK LINE */
     for (int i = 0; i < count; i++) {
         ScreenField *f = &fields[i];
-        int disp_width = (f->scale > 0) ? f->len + 1 : f->len;
-        attr_t attr = get_color_attr(f->fg, f->bg);
-
-        if (f->reverse || (f->rev_ptr != NULL && *(f->rev_ptr) != 0)) {
-            attr |= A_REVERSE;
-        }
-
+        attr_t attr = get_field_attr(f);
         if (attr) attron(attr);
 
         if (f->type == SCR_BOX) {
             draw_box(f->line, f->col, f->len, f->height);
         } else if (f->type == SCR_HLINE) {
             draw_hline(f->line, f->col, f->len);
-        } else if (f->type == SCR_LABEL && f->label_text) {
+        } else if (f->type == SCR_BLANK_LINE) {
+            int start_c = (f->col > 0) ? f->col - 1 : 0;
+            move(f->line - 1, start_c);
+            clrtoeol();
+        }
+
+        if (attr) attroff(attr);
+    }
+
+    /* 2. Vul automatisch de volledige regelachtergrond voor actieve reverse-velden */
+    int done_lines[64] = {0};
+    for (int i = 0; i < count; i++) {
+        ScreenField *f = &fields[i];
+        if (f->type == SCR_BOX || f->type == SCR_HLINE || f->type == SCR_BLANK_LINE) continue;
+
+        int is_rev = (f->reverse || (f->rev_ptr != NULL && *(f->rev_ptr) != 0));
+        if (is_rev && f->line >= 1 && f->line < 64 && !done_lines[f->line]) {
+            attr_t attr = get_field_attr(f);
+            draw_reverse_row_bg(fields, count, f->line, attr);
+            done_lines[f->line] = 1;
+        }
+    }
+
+    /* 3. Teken alle labels en datavelden over de achtergrond heen */
+    char fmt_buf[128];
+    for (int i = 0; i < count; i++) {
+        ScreenField *f = &fields[i];
+        if (f->type == SCR_BOX || f->type == SCR_HLINE || f->type == SCR_BLANK_LINE) continue;
+
+        int disp_width = (f->scale > 0) ? f->len + 1 : f->len;
+        attr_t attr = get_field_attr(f);
+
+        if (attr) attron(attr);
+
+        if (f->type == SCR_LABEL && f->label_text) {
             mvprintw(f->line - 1, f->col - 1, "%s", f->label_text);
         } else if ((f->type == SCR_INPUT_STR || f->type == SCR_OUTPUT_STR) && f->str_ptr) {
-            mvprintw(f->line - 1, f->col - 1, "%-*s", disp_width, f->str_ptr);
+            if (f->secure) {
+                size_t slen = strlen(f->str_ptr);
+                char masked[128] = {0};
+                if (slen >= sizeof(masked)) slen = sizeof(masked) - 1;
+                memset(masked, '*', slen);
+                mvprintw(f->line - 1, f->col - 1, "%-*s", disp_width, masked);
+            } else {
+                mvprintw(f->line - 1, f->col - 1, "%-*s", disp_width, f->str_ptr);
+            }
         } else if ((f->type == SCR_INPUT_NUM || f->type == SCR_OUTPUT_NUM) && f->num_ptr) {
             format_scaled_num(*(f->num_ptr), f->len, f->scale, fmt_buf, sizeof(fmt_buf));
             mvprintw(f->line - 1, f->col - 1, "%*s", disp_width, fmt_buf);
@@ -246,9 +315,18 @@ void cob_screen_accept(ScreenField *fields, int count) {
         size_t max_len = (size_t)((f->scale > 0) ? f->len + 1 : f->len);
 
         while (1) {
-            attron(A_UNDERLINE | col_attr);
-            mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, buf);
-            attroff(A_UNDERLINE | col_attr);
+            char disp_buf[256];
+            if (f->secure) {
+                memset(disp_buf, '*', len);
+                disp_buf[len] = '\0';
+            } else {
+                strcpy(disp_buf, buf);
+            }
+
+            attr_t fld_attr = col_attr | (f->highlight ? A_BOLD : 0) | (f->blink ? A_BLINK : 0);
+            attron(A_UNDERLINE | fld_attr);
+            mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
+            attroff(A_UNDERLINE | fld_attr);
             move(f->line - 1, f->col - 1 + (int)pos);
             refresh();
 
@@ -263,33 +341,31 @@ void cob_screen_accept(ScreenField *fields, int count) {
                 pos = len;
             } else if (ch == '\t' || ch == KEY_DOWN) {
                 save_field_value(f, buf);
-                if (col_attr) attron(col_attr);
-                mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, buf);
-                if (col_attr) attroff(col_attr);
+                if (fld_attr) attron(fld_attr);
+                mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
+                if (fld_attr) attroff(fld_attr);
                 cur = (cur + 1) % num_inputs;
                 break;
             } else if (ch == KEY_UP) {
                 save_field_value(f, buf);
-                if (col_attr) attron(col_attr);
-                mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, buf);
-                if (col_attr) attroff(col_attr);
+                if (fld_attr) attron(fld_attr);
+                mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
+                if (fld_attr) attroff(fld_attr);
                 cur = (cur - 1 + num_inputs) % num_inputs;
                 break;
             } else if (ch == '\n' || ch == KEY_ENTER) {
                 save_field_value(f, buf);
-                if (col_attr) attron(col_attr);
-                mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, buf);
-                if (col_attr) attroff(col_attr);
+                if (fld_attr) attron(fld_attr);
+                mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
+                if (fld_attr) attroff(fld_attr);
                 refresh();
-                ws_crt_status = 0; /* Normale ENTER */
+                ws_crt_status = 0;
                 return;
             } else if (ch == 27) {
-                /* ESC-toets: sluit direct af met status 2005 */
                 save_field_value(f, buf);
                 ws_crt_status = 2005;
                 return;
             } else if (ch >= KEY_F(1) && ch <= KEY_F(12)) {
-                /* Functietoetsen F1..F12: sluit af met 1001..1012 */
                 save_field_value(f, buf);
                 ws_crt_status = 1000 + (ch - KEY_F(1) + 1);
                 return;
@@ -318,7 +394,24 @@ void cob_screen_accept(ScreenField *fields, int count) {
                 buf[pos] = (char)ch;
                 pos++;
                 len++;
+
+                /* AUTO: spring automatisch naar het volgende invoerveld als dit veld vol is */
+                if (f->auto_skip && len == max_len && num_inputs > 1) {
+                    save_field_value(f, buf);
+                    if (f->secure) {
+                        memset(disp_buf, '*', len);
+                        disp_buf[len] = '\0';
+                    } else {
+                        strcpy(disp_buf, buf);
+                    }
+                    if (fld_attr) attron(fld_attr);
+                    mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
+                    if (fld_attr) attroff(fld_attr);
+                    cur = (cur + 1) % num_inputs;
+                    break;
+                }
             }
         }
     }
 }
+
