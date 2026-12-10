@@ -6,8 +6,21 @@
 %}
 
 %option caseless noyywrap nounput noinput yylineno
+%x ID_COMMENT
 
 %%
+"AUTHOR"            { BEGIN(ID_COMMENT); return AUTHOR_KW; }
+"INSTALLATION"      { BEGIN(ID_COMMENT); return INSTALLATION_KW; }
+"DATE-WRITTEN"      { BEGIN(ID_COMMENT); return DATE_WRITTEN_KW; }
+"DATE-COMPILED"     { BEGIN(ID_COMMENT); return DATE_COMPILED_KW; }
+<ID_COMMENT>[^\.\n]+ { /* Negeer vrije metadata-tekst */ }
+<ID_COMMENT>\n      { /* Houd regelnummers synchroon */ }
+<ID_COMMENT>"."     { BEGIN(INITIAL); return DOT; }
+
+"CONFIGURATION"     { return CONFIGURATION; }
+"SOURCE-COMPUTER"   { return SOURCE_COMPUTER; }
+"OBJECT-COMPUTER"   { return OBJECT_COMPUTER; }
+
 "SCREEN"            { return SCREEN; }
 "BLANK"             { return BLANK; }
 "COLUMN"|"COL"      { return COLUMN; }
@@ -79,6 +92,7 @@
 "DISPLAY"           { return DISPLAY; }
 "WITH"              { return WITH; }
 "NO"                { return NO; }
+"CONTINUE"          { return CONTINUE_KW; }
 "ADVANCING"         { return ADVANCING; }
 "MOVE"              { return MOVE; }
 "INITIALIZE"        { return INITIALIZE; }

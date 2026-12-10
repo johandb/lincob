@@ -130,11 +130,13 @@ static char* next_filler_name(void) {
     FuncCall func_call;
 }
 
+%token AUTHOR_KW INSTALLATION_KW DATE_WRITTEN_KW DATE_COMPILED_KW
+%token CONFIGURATION SOURCE_COMPUTER OBJECT_COMPUTER
 %token ENVIRONMENT INPUT_OUTPUT FILE_CONTROL SELECT ASSIGN ORGANIZATION IS LINE SEQUENTIAL
 %token FILE_KW FD OPEN OUTPUT EXTEND INPUT READ WRITE CLOSE AT END_KW NOT END_READ
 %token IDENTIFICATION DIVISION PROGRAM_ID DATA WORKING_STORAGE SECTION PIC VALUE
 %token PROCEDURE DISPLAY MOVE TO ADD SUBTRACT FROM MULTIPLY BY DIVIDE INTO GIVING
-%token WITH NO ADVANCING INITIALIZE FILLER
+%token WITH NO ADVANCING INITIALIZE FILLER CONTINUE_KW
 %token INSPECT TALLYING REPLACING FOR ALL LEADING FIRST CHARACTERS
 %token IF ELSE END_IF PERFORM UNTIL END_PERFORM SET REDEFINES
 %token STOP RUN DOT EQ GT LT GE LE NE
@@ -194,7 +196,7 @@ program:
 
 id_division:
     IDENTIFICATION DIVISION DOT
-    PROGRAM_ID DOT IDENTIFIER DOT {
+    PROGRAM_ID DOT IDENTIFIER DOT id_paragraphs {
         set_program_name($6);
         fprintf(out, "/* Gegenereerd uit COBOL programma: %s */\n", $6);
         fprintf(out, "#include <stdio.h>\n#include <string.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include <time.h>\n#include <sys/time.h>\n#include \"cobol_btree.h\"\n#include \"cobol_screen.h\"\n#include \"cobol_string.h\"\n\n");
@@ -221,9 +223,40 @@ id_division:
     }
     ;
 
+id_paragraphs:
+    /* leeg */
+    | id_paragraphs AUTHOR_KW DOT id_words DOT
+    | id_paragraphs INSTALLATION_KW DOT id_words DOT
+    | id_paragraphs DATE_WRITTEN_KW DOT id_words DOT
+    | id_paragraphs DATE_COMPILED_KW DOT id_words DOT
+    ;
+
+id_words:
+    /* leeg */
+    | id_words IDENTIFIER { free($2); }
+    | id_words NUMBER
+    | id_words STRING_LITERAL { free($2); }
+    ;
+
 env_division:
     /* leeg */
-    | ENVIRONMENT DIVISION DOT INPUT_OUTPUT SECTION DOT FILE_CONTROL DOT file_controls
+    | ENVIRONMENT DIVISION DOT opt_config_section opt_io_section
+    ;
+
+opt_config_section:
+    /* leeg */
+    | CONFIGURATION SECTION DOT config_paragraphs
+    ;
+
+config_paragraphs:
+    /* leeg */
+    | config_paragraphs SOURCE_COMPUTER DOT IDENTIFIER DOT { free($4); }
+    | config_paragraphs OBJECT_COMPUTER DOT IDENTIFIER DOT { free($4); }
+    ;
+
+opt_io_section:
+    /* leeg */
+    | INPUT_OUTPUT SECTION DOT FILE_CONTROL DOT file_controls
     ;
 
 file_controls:
@@ -1337,6 +1370,9 @@ stmt_core:
             $$ = new_move_str(target, strdup(c88->str_val));
         }
     }
+    | CONTINUE_KW {
+        $$ = NULL;
+    }
     | INITIALIZE var_ref {
         if (!find_symbol($2.name)) {
             fprintf(stderr, "Fout op regel %d: Onbekende variabele '%s' in INITIALIZE\n", yylineno, $2.name);
@@ -1426,11 +1462,28 @@ stmt_core:
     }
     | MOVE func_call TO var_ref {
         Symbol *s = find_symbol($4.name);
-        if (!s || s->type != TYPE_STR) {
-            fprintf(stderr, "Fout op regel %d: Kan tekstfunctie niet plaatsen in '%s'\n", yylineno, $4.name);
+        if (!s) {
+            fprintf(stderr, "Fout op regel %d: Onbekende variabele '%s' in MOVE\n", yylineno, $4.name);
             exit(1);
         }
-        $$ = new_move_func($2, $4);
+        if (strcasecmp($2.func_name, "NUMVAL") == 0 || strcasecmp($2.func_name, "LENGTH") == 0) {
+            if (s->type != TYPE_NUM) {
+                fprintf(stderr, "Fout op regel %d: Kan numerieke functie '%s' niet plaatsen in tekstveld '%s'\n",
+                        yylineno, $2.func_name, $4.name);
+                exit(1);
+            }
+            ExprNode *fn_expr = (strcasecmp($2.func_name, "LENGTH") == 0)
+                ? new_expr_func_len($2.arg_is_lit, $2.arg_str, $2.arg_ref, $2.inner_func)
+                : new_expr_func_numval($2.arg_is_lit, $2.arg_str, $2.arg_ref, $2.inner_func);
+            $$ = new_compute($4, fn_expr);
+        } else {
+            if (s->type != TYPE_STR) {
+                fprintf(stderr, "Fout op regel %d: Kan tekstfunctie '%s' niet plaatsen in '%s'\n",
+                        yylineno, $2.func_name, $4.name);
+                exit(1);
+            }
+            $$ = new_move_func($2, $4);
+        }
     }
     | MOVE SPACES_KW TO var_ref {
         Symbol *s = find_symbol($4.name);

@@ -360,11 +360,23 @@ void cob_screen_accept(ScreenField *fields, int count) {
                 pos = 0;
             } else if (ch == KEY_END) {
                 pos = len;
-            } else if (ch == '\t' || ch == KEY_DOWN) {
+            } else if (ch == '\t') {
                 save_field_value(f, buf);
                 if (fld_attr) attron(fld_attr);
                 mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
                 if (fld_attr) attroff(fld_attr);
+                cur = (cur + 1) % num_inputs;
+                break;
+            } else if (ch == KEY_DOWN) {
+                save_field_value(f, buf);
+                if (fld_attr) attron(fld_attr);
+                mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
+                if (fld_attr) attroff(fld_attr);
+                if (num_inputs == 1) {
+                    refresh();
+                    ws_crt_status = 2002;
+                    return;
+                }
                 cur = (cur + 1) % num_inputs;
                 break;
             } else if (ch == KEY_UP) {
@@ -372,6 +384,11 @@ void cob_screen_accept(ScreenField *fields, int count) {
                 if (fld_attr) attron(fld_attr);
                 mvprintw(f->line - 1, f->col - 1, "%-*s", (int)max_len, disp_buf);
                 if (fld_attr) attroff(fld_attr);
+                if (num_inputs == 1) {
+                    refresh();
+                    ws_crt_status = 2001;
+                    return;
+                }
                 cur = (cur - 1 + num_inputs) % num_inputs;
                 break;
             } else if (ch == '\n' || ch == KEY_ENTER) {
