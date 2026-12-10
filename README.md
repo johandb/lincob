@@ -26,6 +26,8 @@
 
 ![Customer Overview Screen](docs/overview.png)
 
+![Order Overview Screen](docs/orders.png)
+
 ### Built-in Keyboard Status & Condition Names
 
 `WS-CRT-STATUS` (`PIC 9(4)`) is automatically registered by the compiler along with ready-to-use Level-88 condition names:
