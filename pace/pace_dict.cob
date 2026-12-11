@@ -33,6 +33,7 @@
            05 DF-LEN                PIC 9(3).
            05 DF-DEC                PIC 9(2).
            05 DF-IS-KEY             PIC X(1).
+           05 DF-REF-TABLE          PIC X(12).
 
        WORKING-STORAGE SECTION.
        01  WS-TBL-STATUS            PIC XX.
@@ -77,6 +78,7 @@
        01  WS-FL-LEN                PIC 9(3)  OCCURS 10 TIMES.
        01  WS-FL-DEC                PIC 9(2)  OCCURS 10 TIMES.
        01  WS-FL-KEY                PIC X(1)  OCCURS 10 TIMES.
+       01  WS-FL-REF                PIC X(12) OCCURS 10 TIMES.
        01  TBL-FL-SEL               PIC 9(1)  OCCURS 10 TIMES.
 
        01  WS-INP-FLD-NAME          PIC X(16) VALUE SPACES.
@@ -84,6 +86,7 @@
        01  WS-INP-FLD-LEN           PIC 9(3)  VALUE 10.
        01  WS-INP-FLD-DEC           PIC 9(2)  VALUE 0.
        01  WS-INP-FLD-KEY           PIC X(1)  VALUE "N".
+       01  WS-INP-FLD-REF           PIC X(12) VALUE SPACES.
 
        01  WS-BUILDER-TITLE         PIC X(20) VALUE "Application Builder".
 
@@ -164,6 +167,7 @@
            05 LINE 4 COL 33 VALUE "LEN" FOREGROUND-COLOR 3 HIGHLIGHT.
            05 LINE 4 COL 38 VALUE "DEC" FOREGROUND-COLOR 3 HIGHLIGHT.
            05 LINE 4 COL 43 VALUE "KEY" FOREGROUND-COLOR 3 HIGHLIGHT.
+           05 LINE 4 COL 48 VALUE "RELATIE TABEL" FOREGROUND-COLOR 3 HIGHLIGHT.
            05 HLINE LINE 5 COL 2 WIDTH 78 FOREGROUND-COLOR 2.
 
            05 LINE 6 COL 4  PIC 9(3)  FROM WS-FL-SEQ  OCCURS 10
@@ -178,6 +182,8 @@
               BLANK WHEN ZERO FOREGROUND-COLOR 2 REVERSE-VIDEO USING TBL-FL-SEL.
            05 LINE 6 COL 44 PIC X(1)  FROM WS-FL-KEY  OCCURS 10
               FOREGROUND-COLOR 6 HIGHLIGHT REVERSE-VIDEO USING TBL-FL-SEL.
+           05 LINE 6 COL 48 PIC X(12) FROM WS-FL-REF  OCCURS 10
+              FOREGROUND-COLOR 2 REVERSE-VIDEO USING TBL-FL-SEL.
 
            05 HLINE LINE 17 COL 2 WIDTH 78 FOREGROUND-COLOR 2.
            05 LINE 18 COL 3 VALUE "MELDING: " FOREGROUND-COLOR 2 HIGHLIGHT.
@@ -189,7 +195,7 @@
 
        01  NIEUW-VELD-SCREEN.
            05 BLANK SCREEN.
-           05 BOX LINE 1 COLUMN 1 WIDTH 80 HEIGHT 18 FOREGROUND-COLOR 2.
+           05 BOX LINE 1 COLUMN 1 WIDTH 80 HEIGHT 20 FOREGROUND-COLOR 2.
            05 LINE 2 COL 3 VALUE "VELD TOEVOEGEN AAN TABEL:"
               FOREGROUND-COLOR 2 HIGHLIGHT.
            05 LINE 2 COL 29 PIC X(12) FROM WS-ACT-TABLE
@@ -212,12 +218,16 @@
            05 LINE 11 COL 22 PIC 9(2) USING WS-INP-FLD-DEC
               FOREGROUND-COLOR 0 BACKGROUND-COLOR 2 HIGHLIGHT.
 
-           05 LINE 13 COL 3 VALUE "SLEUTEL (J/N)   :" FOREGROUND-COLOR 2.
+           05 LINE 13 COL 3 VALUE "KEY (J/A/U/N)   :" FOREGROUND-COLOR 2.
            05 LINE 13 COL 22 PIC X(1) USING WS-INP-FLD-KEY
               AUTO FOREGROUND-COLOR 0 BACKGROUND-COLOR 2 HIGHLIGHT.
 
-           05 HLINE LINE 15 COL 2 WIDTH 78 FOREGROUND-COLOR 2.
-           05 LINE 16 COL 3 VALUE "[ENTER] Veld Opslaan   [ESC] Gereed / Terug"
+           05 LINE 15 COL 3 VALUE "RELATIE TABEL   :" FOREGROUND-COLOR 2.
+           05 LINE 15 COL 22 PIC X(12) USING WS-INP-FLD-REF
+              FOREGROUND-COLOR 0 BACKGROUND-COLOR 2 HIGHLIGHT.
+
+           05 HLINE LINE 17 COL 2 WIDTH 78 FOREGROUND-COLOR 2.
+           05 LINE 18 COL 3 VALUE "[ENTER] Veld Opslaan   [ESC] Gereed / Terug"
               FOREGROUND-COLOR 2 HIGHLIGHT.
 
        PROCEDURE DIVISION USING LS-DICT-NAME LS-DICT-DESC.
@@ -438,6 +448,8 @@
            INITIALIZE WS-FL-LEN.
            INITIALIZE WS-FL-DEC.
            INITIALIZE WS-FL-KEY.
+           INITIALIZE WS-FL-REF.
+
            MOVE 0 TO WS-AANTAL-FLDS.
            MOVE 10 TO WS-VOLG-SEQ.
            MOVE FUNCTION TRIM(WS-ACT-TABLE) TO WS-ACT-TBL-TRIM.
@@ -466,6 +478,7 @@
                            MOVE DF-LEN TO WS-FL-LEN(WS-AANTAL-FLDS)
                            MOVE DF-DEC TO WS-FL-DEC(WS-AANTAL-FLDS)
                            MOVE DF-IS-KEY TO WS-FL-KEY(WS-AANTAL-FLDS)
+                           MOVE DF-REF-TABLE TO WS-FL-REF(WS-AANTAL-FLDS)
                            COMPUTE WS-VOLG-SEQ = WS-DF-SEQ-NUM + 10
                        END-IF
                END-READ
@@ -495,6 +508,7 @@
            MOVE 10 TO WS-INP-FLD-LEN.
            MOVE 0 TO WS-INP-FLD-DEC.
            MOVE "N" TO WS-INP-FLD-KEY.
+           MOVE SPACES TO WS-INP-FLD-REF.
            MOVE 0 TO WS-SUB-KLAAR.
 
            PERFORM UNTIL WS-SUB-KLAAR = 1
@@ -516,8 +530,11 @@
                            MOVE "X" TO WS-INP-FLD-TYPE
                            MOVE 0 TO WS-INP-FLD-DEC
                        END-IF
-                       IF WS-INP-FLD-KEY <> "J"
-                           MOVE "N" TO WS-INP-FLD-KEY
+                       MOVE FUNCTION UPPER-CASE(WS-INP-FLD-REF) TO WS-INP-FLD-REF
+                       IF WS-INP-FLD-KEY <> "J" AND
+                          WS-INP-FLD-KEY <> "A" AND
+                          WS-INP-FLD-KEY <> "U"
+                          MOVE "N" TO WS-INP-FLD-KEY
                        END-IF
 
                        MOVE WS-VOLG-SEQ TO WS-DF-SEQ-NUM
@@ -530,6 +547,7 @@
                        MOVE WS-INP-FLD-LEN TO DF-LEN
                        MOVE WS-INP-FLD-DEC TO DF-DEC
                        MOVE WS-INP-FLD-KEY TO DF-IS-KEY
+                       MOVE WS-INP-FLD-REF TO DF-REF-TABLE
                        WRITE DICT-FIELD-RECORD
                        CLOSE DICT-FIELD-FILE
 
@@ -539,6 +557,7 @@
                        MOVE 10 TO WS-INP-FLD-LEN
                        MOVE 0 TO WS-INP-FLD-DEC
                        MOVE "N" TO WS-INP-FLD-KEY
+                       MOVE SPACES TO WS-INP-FLD-REF
                    END-IF
                END-IF
            END-PERFORM.

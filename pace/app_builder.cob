@@ -29,6 +29,7 @@
            05 DF-LEN                PIC 9(3).
            05 DF-DEC                PIC 9(2).
            05 DF-IS-KEY             PIC X(1).
+           05 DF-REF-TABLE          PIC X(12).
 
        FD  OUT-PROG.
        01  OUT-LINE                  PIC X(80).
@@ -70,6 +71,7 @@
               10 WT-LEN              PIC 9(03).
               10 WT-DEC              PIC 9(02).
               10 WT-KEY              PIC X(01).
+              10 WT-REF              PIC X(12).
               10 WT-PIC              PIC X(15).
               10 WT-SCR-PIC          PIC X(15).
 
@@ -82,6 +84,8 @@
        01  WS-TMP-REM                PIC 9(03) VALUE 0.
        01  WS-DIG-CH                 PIC X(01) VALUE SPACES.
        01  WS-FMT-OUT                PIC X(03) VALUE SPACES.
+       01  WS-REF-TBL-TRIM           PIC X(12) VALUE SPACES.
+       01  WS-REF-F-CNT              PIC 9(02) VALUE 0.
 
        LINKAGE SECTION.
        01  LS-ACT-DB                 PIC X(8).
@@ -236,6 +240,8 @@
            MOVE DF-LEN        TO WT-LEN(WS-FLD-CNT).
            MOVE DF-DEC        TO WT-DEC(WS-FLD-CNT).
            MOVE DF-IS-KEY     TO WT-KEY(WS-FLD-CNT).
+           MOVE DF-REF-TABLE  TO WT-REF(WS-FLD-CNT).
+
            IF DF-IS-KEY = "J" OR DF-IS-KEY = "Y"
               MOVE WS-FLD-CNT TO WS-KEY-IDX
            END-IF.
@@ -336,7 +342,128 @@
               DELIMITED BY SIZE INTO WS-LINE-BUF
            END-STRING.
            PERFORM WRITE-LINE.
+           PERFORM VARYING WS-IDX FROM 1 BY 1 UNTIL WS-IDX > WS-FLD-CNT
+              IF WT-KEY(WS-IDX) = "A"
+                 STRING "               ALTERNATE RECORD KEY IS REC-"
+                        FUNCTION TRIM(WT-NAME(WS-IDX))
+                    DELIMITED BY SIZE INTO WS-LINE-BUF
+                 END-STRING
+                 PERFORM WRITE-LINE
+                 MOVE "                  WITH DUPLICATES" TO WS-LINE-BUF
+                 PERFORM WRITE-LINE
+              END-IF
+              IF WT-KEY(WS-IDX) = "U"
+                 STRING "               ALTERNATE RECORD KEY IS REC-"
+                        FUNCTION TRIM(WT-NAME(WS-IDX))
+                    DELIMITED BY SIZE INTO WS-LINE-BUF
+                 END-STRING
+                 PERFORM WRITE-LINE
+              END-IF
+           END-PERFORM.
            MOVE "               FILE STATUS IS WS-FS." TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           PERFORM VARYING WS-IDX FROM 1 BY 1 UNTIL WS-IDX > WS-FLD-CNT
+              IF WT-REF(WS-IDX) NOT = SPACES
+                 MOVE WS-IDX TO WS-TMP-NUM
+                 PERFORM FMT-2DIG
+                 STRING "           SELECT REF-FILE-" WS-FMT-OUT(1:2)
+                        " ASSIGN TO " WS-Q
+                        FUNCTION TRIM(WT-REF(WS-IDX)) ".DAT" WS-Q
+                    DELIMITED BY SIZE INTO WS-LINE-BUF
+                 END-STRING
+                 PERFORM WRITE-LINE
+                 MOVE "               ORGANIZATION IS INDEXED" TO WS-LINE-BUF
+                 PERFORM WRITE-LINE
+                 MOVE "               ACCESS MODE IS DYNAMIC" TO WS-LINE-BUF
+                 PERFORM WRITE-LINE
+                 STRING "               RECORD KEY IS REF-KEY-"
+                        WS-FMT-OUT(1:2)
+                    DELIMITED BY SIZE INTO WS-LINE-BUF
+                 END-STRING
+                 PERFORM WRITE-LINE
+                 MOVE "               FILE STATUS IS WS-REF-FS."
+                   TO WS-LINE-BUF
+                 PERFORM WRITE-LINE
+              END-IF
+           END-PERFORM.
+
+       WRITE-REF-FIELDS.
+           MOVE 0 TO WS-REF-F-CNT.
+           MOVE "N" TO WS-EOF.
+           MOVE FUNCTION TRIM(WT-REF(WS-IDX)) TO WS-REF-TBL-TRIM.
+           OPEN INPUT DICT-FIELD-FILE.
+           IF WS-DF-STATUS NOT = "00"
+              EXIT PARAGRAPH
+           END-IF.
+           MOVE SPACES TO DF-KEY.
+           START DICT-FIELD-FILE KEY >= DF-KEY
+              INVALID KEY
+                 CLOSE DICT-FIELD-FILE
+                 EXIT PARAGRAPH
+           END-START.
+           PERFORM UNTIL WS-EOF = "Y"
+              READ DICT-FIELD-FILE NEXT RECORD
+                 AT END MOVE "Y" TO WS-EOF
+                 NOT AT END
+                    MOVE FUNCTION TRIM(DF-KEY(1:12)) TO WS-KEY-TBL-TRIM
+                    IF WS-KEY-TBL-TRIM = WS-REF-TBL-TRIM
+                       ADD 1 TO WS-REF-F-CNT
+                       PERFORM WRITE-ONE-REF-FIELD
+                    END-IF
+              END-READ
+           END-PERFORM.
+           CLOSE DICT-FIELD-FILE.
+
+       WRITE-ONE-REF-FIELD.
+           MOVE DF-LEN TO WS-TMP-NUM.
+           PERFORM FMT-3DIG.
+           MOVE WS-FMT-OUT TO WS-LEN-STR.
+           MOVE DF-DEC TO WS-TMP-NUM.
+           PERFORM FMT-2DIG.
+           MOVE WS-FMT-OUT(1:2) TO WS-DEC-STR.
+           MOVE WS-IDX TO WS-TMP-NUM.
+           PERFORM FMT-2DIG.
+           IF DF-IS-KEY = "J" OR DF-IS-KEY = "Y"
+              STRING "           05 REF-KEY-" WS-FMT-OUT(1:2)
+                     " PIC X(" WS-LEN-STR ")."
+                 DELIMITED BY SIZE INTO WS-LINE-BUF
+              END-STRING
+              IF DF-TYPE = "9"
+                 MOVE SPACES TO WS-LINE-BUF
+                 IF DF-DEC > 0
+                    STRING "           05 REF-KEY-" WS-FMT-OUT(1:2)
+                           " PIC 9(" WS-LEN-STR ")V9(" WS-DEC-STR ")."
+                       DELIMITED BY SIZE INTO WS-LINE-BUF
+                    END-STRING
+                 ELSE
+                    STRING "           05 REF-KEY-" WS-FMT-OUT(1:2)
+                           " PIC 9(" WS-LEN-STR ")."
+                       DELIMITED BY SIZE INTO WS-LINE-BUF
+                    END-STRING
+                 END-IF
+              END-IF
+           ELSE
+              MOVE WS-REF-F-CNT TO WS-TMP-NUM
+              PERFORM FMT-2DIG
+              IF DF-TYPE = "9"
+                 IF DF-DEC > 0
+                    STRING "           05 REF-F-" WS-FMT-OUT(1:2)
+                           " PIC 9(" WS-LEN-STR ")V9(" WS-DEC-STR ")."
+                       DELIMITED BY SIZE INTO WS-LINE-BUF
+                    END-STRING
+                 ELSE
+                    STRING "           05 REF-F-" WS-FMT-OUT(1:2)
+                           " PIC 9(" WS-LEN-STR ")."
+                       DELIMITED BY SIZE INTO WS-LINE-BUF
+                    END-STRING
+                 END-IF
+              ELSE
+                 STRING "           05 REF-F-" WS-FMT-OUT(1:2)
+                        " PIC X(" WS-LEN-STR ")."
+                    DELIMITED BY SIZE INTO WS-LINE-BUF
+                 END-STRING
+              END-IF
+           END-IF.
            PERFORM WRITE-LINE.
 
        GEN-DATA-DIV.
@@ -356,9 +483,32 @@
               END-STRING
               PERFORM WRITE-LINE
            END-PERFORM.
+           
+           PERFORM VARYING WS-IDX FROM 1 BY 1 UNTIL WS-IDX > WS-FLD-CNT
+              IF WT-REF(WS-IDX) NOT = SPACES
+                 MOVE WS-IDX TO WS-TMP-NUM
+                 PERFORM FMT-2DIG
+                 STRING "       FD  REF-FILE-" WS-FMT-OUT(1:2) "."
+                    DELIMITED BY SIZE INTO WS-LINE-BUF
+                 END-STRING
+                 PERFORM WRITE-LINE
+                 STRING "       01  REF-REC-" WS-FMT-OUT(1:2) "."
+                    DELIMITED BY SIZE INTO WS-LINE-BUF
+                 END-STRING
+                 PERFORM WRITE-LINE
+                 PERFORM WRITE-REF-FIELDS
+              END-IF
+           END-PERFORM.
+           
            MOVE "       WORKING-STORAGE SECTION." TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
            MOVE "       01  WS-FS             PIC XX VALUE SPACES."
+             TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           MOVE "       01  WS-REF-FS         PIC XX VALUE SPACES."
+             TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           MOVE "       01  WS-REF-ERR        PIC 9(01) VALUE 0."
              TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
            MOVE "       01  WS-MSG            PIC X(76) VALUE SPACES."
@@ -519,9 +669,11 @@
                            FUNCTION TRIM(WT-SCR-PIC(WS-IDX))
                            " USING SCR-"
                            FUNCTION TRIM(WT-NAME(WS-IDX))
-                           " BLANK WHEN ZERO"
                        DELIMITED BY SIZE INTO WS-LINE-BUF
                     END-STRING
+                    PERFORM WRITE-LINE
+                    MOVE "              BLANK WHEN ZERO"
+                      TO WS-LINE-BUF
                     PERFORM WRITE-LINE
                     MOVE "              BACKGROUND-COLOR 7 FOREGROUND-COLOR 0."
                       TO WS-LINE-BUF
@@ -878,6 +1030,11 @@
            PERFORM WRITE-LINE.
            MOVE "           IF WS-CRT-STATUS NOT = 2005" TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
+           MOVE "              PERFORM CHECK-REFS" TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           MOVE "              IF WS-REF-ERR = 1 EXIT PARAGRAPH END-IF"
+             TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
            MOVE "              MOVE WS-SCR-REC TO DATA-REC"
              TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
@@ -946,6 +1103,11 @@
            MOVE "           ACCEPT SCR-EDIT." TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
            MOVE "           IF WS-CRT-STATUS NOT = 2005" TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           MOVE "              PERFORM CHECK-REFS" TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           MOVE "              IF WS-REF-ERR = 1 EXIT PARAGRAPH END-IF"
+             TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
            MOVE "              MOVE WS-SCR-REC TO DATA-REC"
              TO WS-LINE-BUF.
@@ -1042,3 +1204,59 @@
            PERFORM WRITE-LINE.
            MOVE "           MOVE 0 TO WS-CRT-STATUS." TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
+           MOVE "       CHECK-REFS." TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           MOVE "           MOVE 0 TO WS-REF-ERR." TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           PERFORM VARYING WS-IDX FROM 1 BY 1 UNTIL WS-IDX > WS-FLD-CNT
+            IF WT-REF(WS-IDX) NOT = SPACES
+                MOVE WS-IDX TO WS-TMP-NUM
+                PERFORM FMT-2DIG
+                STRING "           OPEN INPUT REF-FILE-" WS-FMT-OUT(1:2) "."
+                   DELIMITED BY SIZE INTO WS-LINE-BUF
+                END-STRING
+                PERFORM WRITE-LINE
+                STRING "           IF WS-REF-FS = " WS-Q "00" WS-Q
+                   DELIMITED BY SIZE INTO WS-LINE-BUF
+                END-STRING
+                PERFORM WRITE-LINE
+                STRING "              MOVE SCR-"
+                       FUNCTION TRIM(WT-NAME(WS-IDX))
+                       " TO REF-KEY-" WS-FMT-OUT(1:2)
+                   DELIMITED BY SIZE INTO WS-LINE-BUF
+                END-STRING
+                PERFORM WRITE-LINE
+                STRING "              READ REF-FILE-" WS-FMT-OUT(1:2)
+                   DELIMITED BY SIZE INTO WS-LINE-BUF
+                END-STRING
+                PERFORM WRITE-LINE
+                MOVE "                 INVALID KEY MOVE 1 TO WS-REF-ERR"
+                  TO WS-LINE-BUF
+                PERFORM WRITE-LINE
+                MOVE "              END-READ" TO WS-LINE-BUF
+                PERFORM WRITE-LINE
+                STRING "              CLOSE REF-FILE-" WS-FMT-OUT(1:2)
+                   DELIMITED BY SIZE INTO WS-LINE-BUF
+                END-STRING
+                PERFORM WRITE-LINE
+                MOVE "           ELSE" TO WS-LINE-BUF
+                PERFORM WRITE-LINE
+                MOVE "              MOVE 1 TO WS-REF-ERR" TO WS-LINE-BUF
+                PERFORM WRITE-LINE
+                MOVE "           END-IF." TO WS-LINE-BUF
+                PERFORM WRITE-LINE
+                MOVE "           IF WS-REF-ERR = 1" TO WS-LINE-BUF
+                PERFORM WRITE-LINE
+                STRING "              MOVE " WS-Q
+                       "Fout: Verwijzing in "
+                       FUNCTION TRIM(WT-REF(WS-IDX))
+                       " niet gevonden!" WS-Q " TO WS-MSG"
+                   DELIMITED BY SIZE INTO WS-LINE-BUF
+                END-STRING
+                PERFORM WRITE-LINE
+                MOVE "              EXIT PARAGRAPH" TO WS-LINE-BUF
+                PERFORM WRITE-LINE
+                MOVE "           END-IF." TO WS-LINE-BUF
+                PERFORM WRITE-LINE
+             END-IF
+          END-PERFORM.
