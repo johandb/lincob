@@ -516,7 +516,7 @@
                        DELIMITED BY SIZE INTO WS-LINE-BUF
                     END-STRING
                     PERFORM WRITE-LINE
-                    MOVE "              BACKGROUND-COLOR 2 FOREGROUND-COLOR 0."
+                    MOVE "              BACKGROUND-COLOR 7 FOREGROUND-COLOR 0."
                       TO WS-LINE-BUF
                  ELSE
                     STRING "           05 LINE " WS-ROW-STR
@@ -527,7 +527,7 @@
                        DELIMITED BY SIZE INTO WS-LINE-BUF
                     END-STRING
                     PERFORM WRITE-LINE
-                    MOVE "              BACKGROUND-COLOR 2 FOREGROUND-COLOR 0."
+                    MOVE "              BACKGROUND-COLOR 7 FOREGROUND-COLOR 0."
                       TO WS-LINE-BUF
                  END-IF
                  PERFORM WRITE-LINE
