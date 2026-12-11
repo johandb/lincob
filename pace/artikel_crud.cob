@@ -73,7 +73,7 @@
               "Record verwijderen? (J/N): "
               HIGHLIGHT.
            05 LINE 23 COLUMN 30 PIC X USING WS-CONF
-              BACKGROUND-COLOR 2 FOREGROUND-COLOR 0.
+              BACKGROUND-COLOR 7 FOREGROUND-COLOR 0.
        PROCEDURE DIVISION.
        MAIN-LOGIC.
            OPEN I-O DATA-FILE.

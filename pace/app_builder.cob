@@ -77,7 +77,6 @@
        01  WS-LEN-STR                PIC X(03) VALUE SPACES.
        01  WS-DEC-STR                PIC X(02) VALUE SPACES.
        01  WS-ROW-STR                PIC X(02) VALUE SPACES.
-       01  WS-IDX-STR                PIC X(02) VALUE SPACES.
        01  WS-TMP-NUM                PIC 9(03) VALUE 0.
        01  WS-TMP-DIG                PIC 9(01) VALUE 0.
        01  WS-TMP-REM                PIC 9(03) VALUE 0.
@@ -269,7 +268,9 @@
                  STRING "X(" WS-LEN-STR ")"
                     DELIMITED BY SIZE INTO WT-PIC(WS-FLD-CNT)
                  END-STRING
-                 MOVE WT-PIC(WS-FLD-CNT) TO WT-SCR-PIC(WS-FLD-CNT)
+                 STRING "X(" WS-LEN-STR ")"
+                    DELIMITED BY SIZE INTO WT-SCR-PIC(WS-FLD-CNT)
+                 END-STRING
            END-EVALUATE.
 
        CALC-LIST-COL.
@@ -417,11 +418,14 @@
            PERFORM WRITE-LINE.
            MOVE "           05 BLANK SCREEN." TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
+
            STRING "           05 LINE 01 COLUMN 01 VALUE " WS-Q
                   " CRUD BEHEER: " FUNCTION TRIM(WS-ACT-TABLE)
-                  " " WS-Q " REVERSE-VIDEO."
+                  " " WS-Q
               DELIMITED BY SIZE INTO WS-LINE-BUF
            END-STRING.
+           PERFORM WRITE-LINE.
+           MOVE "              REVERSE-VIDEO." TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
            MOVE 2 TO WS-COL-POS.
            PERFORM VARYING WS-IDX FROM 1 BY 1 UNTIL WS-IDX > WS-FLD-CNT
@@ -488,11 +492,14 @@
            PERFORM WRITE-LINE.
            MOVE "           05 BLANK SCREEN." TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
+
            STRING "           05 LINE 01 COLUMN 01 VALUE " WS-Q
                   " MUTATIE SCHERM: " FUNCTION TRIM(WS-ACT-TABLE)
-                  " " WS-Q " REVERSE-VIDEO."
+                  " " WS-Q
               DELIMITED BY SIZE INTO WS-LINE-BUF
            END-STRING.
+           PERFORM WRITE-LINE.
+           MOVE "              REVERSE-VIDEO." TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
            MOVE 4 TO WS-ROW-NUM.
            PERFORM VARYING WS-IDX FROM 1 BY 1 UNTIL WS-IDX > WS-FLD-CNT
@@ -566,7 +573,7 @@
            MOVE "           05 LINE 23 COLUMN 30 PIC X USING WS-CONF"
              TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
-           MOVE "              BACKGROUND-COLOR 2 FOREGROUND-COLOR 0."
+           MOVE "              BACKGROUND-COLOR 7 FOREGROUND-COLOR 0."
              TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
 
