@@ -19,7 +19,8 @@
 
 ### File I/O & Bidirectional B-Tree Indexed Storage
 - **`LINE SEQUENTIAL` Files**: Fixed-width record reading and writing (`OPEN INPUT/OUTPUT/EXTEND`, `READ ... AT END`, `WRITE`, `CLOSE`) with `FILE STATUS` tracking.
-- **`INDEXED` Files**: Built-in doubly-linked paged B-Tree engine (`cobol_btree.c`) supporting `SEQUENTIAL`, `RANDOM`, and `DYNAMIC` access modes (`WRITE`, `REWRITE`, `DELETE`, `READ`, `READ NEXT`, `READ PREVIOUS`, `START` with `=`, `>`, `>=`, `<`, `<=`, and `INVALID KEY`), including COBOL-standard direction switching between `READ NEXT` and `READ PREVIOUS`.
+- **`INDEXED` Files & Alternate Keys**: Built-in doubly-linked paged B-Tree engine (`cobol_btree.c`) supporting `SEQUENTIAL`, `RANDOM`, and `DYNAMIC` access modes (`WRITE`, `REWRITE`, `DELETE`, `READ`, `READ ... KEY IS`, `READ NEXT`, `READ PREVIOUS`, `START` with `=`, `>`, `>=`, `<`, `<=`, and `INVALID KEY`), including COBOL-standard direction switching between `READ NEXT` and `READ PREVIOUS`.
+- **1-to-N Relationships (`ALTERNATE RECORD KEY ... WITH DUPLICATES`)**: Supports up to 8 secondary B-Tree index files (`.idx0`–`.idx7`) per indexed file, automatically synchronized across `WRITE`, `REWRITE`, and `DELETE` operations.
 
 ## Screen Section & Interactive Overview Screens
 
@@ -104,6 +105,37 @@ In the `PROCEDURE DIVISION`, navigation can be handled cleanly using the built-i
 - **Rich `SCREEN SECTION` Controls**: Powered by `ncurses` (`cobol_screen.c`), supporting `BLANK SCREEN`, `BLANK LINE` (box-aware), `BLANK WHEN ZERO`, `BOX`, `HLINE`, labels, `USING` (input), `FROM` (output), `FOREGROUND-COLOR` / `BACKGROUND-COLOR`, automatic full-row `REVERSE-VIDEO`, `HIGHLIGHT`, `BLINK`, `SECURE` (masked password input), and `AUTO` / `AUTO-SKIP` (automatic field advance when full).
 - **Aligned Console Output**: `DISPLAY` automatically pads alphanumeric fields to their `PIC` width and right-aligns signed decimal numbers into clean columns.
 - **Modular Subprograms**: `LINKAGE SECTION`, `PROCEDURE DIVISION USING`, `CALL ... USING BY REFERENCE / BY CONTENT`, `EXIT PROGRAM`, `EXIT PARAGRAPH`, and `GOBACK`.
+
+---
+## PACE — Data Dictionary & Application Builder
+
+LinCob includes a Wang VS–inspired **PACE** (Professional Application Creation Environment) written entirely in COBOL (`pace.cob`, `pace_dict.cob`, `app_builder.cob`) for managing databases, table schemas, relational keys, and generating full-stack CRUD applications.
+
+### Key Capabilities
+- **Database & Schema Management (`PACE` & `PACE-DICT`)**:
+  - Manage multiple data dictionaries (`DICTLIST.DAT`), tables (`DICTTABL.DAT`), and field definitions (`DICTFLDS.DAT`).
+  - Define field types (`X` alphanumeric, `9` numeric), lengths, decimal precision (`V99`), key types (`J` = Primary Key, `A` = Alternate Key `WITH DUPLICATES`, `U` = Unique Alternate Key, `N` = Non-key), and foreign-key parent table references (`RELATIE TABEL`).
+- **Relational CRUD Code Generator (`APP-BUILDER`)**:
+  - Automatically generates standalone, ready-to-compile COBOL CRUD programs (`<table_name>_crud.cob`) directly from dictionary metadata.
+  - **Referential Integrity Checks**: Child tables automatically validate foreign-key values against the referenced parent `.DAT` file before inserting or updating records.
+  - **Master-Detail Navigation (`F5=Details`)**: Parent tables with linked child tables automatically include an `F5` drill-down screen powered by `ALTERNATE RECORD KEY ... WITH DUPLICATES` (`START` + `READ NEXT`).
+  - **Inline Child Creation (`F2=Nieuw` in Details)**: Users can add new child records directly from the parent's `F5` detail screen with the foreign key pre-populated and read-only (`FROM`).
+  - **Input Validation**: Enforces mandatory primary keys on add/edit operations and clean screen formatting (`BLANK WHEN ZERO`).
+
+### Building and Running PACE
+
+See the full [PACE User Guide & Relational Schema Tutorial](pace/README.md) for a step-by-step walkthrough.
+
+```bash
+./lincob pace.cob pace_dict.cob app_builder.cob -o pace
+./pace
+```
+
+Once a CRUD program (e.g., `klant_crud.cob` or `orders_crud.cob`) is generated via `F6` (Application Builder), compile and run it as a standalone executable:
+```bash
+./lincob klant_crud.cob -o klant_crud
+./klant_crud
+```
 
 ---
 
@@ -224,4 +256,10 @@ Use the `./lincob` wrapper script to transpile and compile one or more COBOL fil
 ├── cobol_string.h/.c  # Runtime helpers for STRING, UNSTRING, INSPECT, and intrinsic functions
 ├── crud_gen.cpp       # C++ CRUD COBOL program & screen generator
 └── screen_editor.cpp  # C++ ncurses visual SCREEN SECTION designer
+
+├── pace/              # PACE Data Dictionary & Relational CRUD Application Builder
+│   ├── pace.cob       # Main Data Dictionary Manager (DICTLIST.DAT)
+│   ├── pace_dict.cob  # Table & Field Schema Manager (DICTTABL.DAT / DICTFLDS.DAT)
+│   └── app_builder.cob# COBOL CRUD & Master-Detail Code Generator
+
 ```
