@@ -32,12 +32,19 @@ Compile all three COBOL modules into a single executable:
 ```
 
 ![Pace Screenshots](pace-1.png)
+
 ![Pace Screenshots](pace-2.png)
+
 ![Pace Screenshots](pace-3.png)
+
 ![Pace Screenshots](pace-4.png)
+
 ![Pace Screenshots](pace-5.png)
+
 ![Pace Screenshots](pace-6.png)
+
 ![Pace Screenshots](pace-7.png)
+
 ![Pace Screenshots](pace-8.png)
 
 ## Step-by-Step Walkthrough: 1-to-N Relationship (`KLANT` → `ORDERS`)
