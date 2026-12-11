@@ -8,16 +8,28 @@
                ACCESS MODE IS DYNAMIC
                RECORD KEY IS REC-KLT-ID
                FILE STATUS IS WS-FS.
+           SELECT CHILD-FILE ASSIGN TO "ORDERS.DAT"
+               ORGANIZATION IS INDEXED
+               ACCESS MODE IS DYNAMIC
+               RECORD KEY IS CH-ORD-ID
+               ALTERNATE RECORD KEY IS CH-ORD-KLANT-ID
+                  WITH DUPLICATES
+               FILE STATUS IS WS-CH-FS.
        DATA DIVISION.
        FILE SECTION.
        FD  DATA-FILE.
        01  DATA-REC.
            05 REC-KLT-ID PIC X(005).
            05 REC-KLT-NAAM PIC X(025).
+       FD  CHILD-FILE.
+       01  CHILD-REC.
+           05 CH-ORD-ID PIC X(006).
+           05 CH-ORD-KLANT-ID PIC X(005).
+           05 CH-ORD-OMSCHR PIC X(020).
+           05 CH-ORD-BEDRAG PIC 9(005)V9(02).
        WORKING-STORAGE SECTION.
        01  WS-FS             PIC XX VALUE SPACES.
-      *01  WS-REF-FS         PIC XX VALUE SPACES.
-       01  WS-REF-ERR        PIC 9(01) VALUE 0.
+
        01  WS-MSG            PIC X(76) VALUE SPACES.
        01  WS-CONF           PIC X VALUE SPACE.
        01  WS-EOF            PIC X VALUE "N".
@@ -31,6 +43,14 @@
        01  GR-SEL            PIC 9(01) OCCURS 12 TIMES.
        01  GR-C-KLT-ID PIC X(010) OCCURS 12 TIMES.
        01  GR-C-KLT-NAAM PIC X(025) OCCURS 12 TIMES.
+       01  WS-CH-FS          PIC XX VALUE SPACES.
+       01  WS-CH-CNT         PIC 9(02) VALUE 0.
+       01  WS-CH-KEY         PIC X(01) VALUE SPACE.
+       01  WS-CH-HDR-KEY     PIC X(005).
+       01  CH-C-ORD-ID PIC X(006) OCCURS 12 TIMES.
+       01  CH-C-ORD-KLANT-ID PIC X(005) OCCURS 12 TIMES.
+       01  CH-C-ORD-OMSCHR PIC X(020) OCCURS 12 TIMES.
+       01  CH-C-ORD-BEDRAG PIC Z(005).9(02) OCCURS 12 TIMES.
        SCREEN SECTION.
        01  SCR-LIST.
            05 BLANK SCREEN.
@@ -43,7 +63,7 @@
            05 LINE 05 COLUMN 14 PIC X(025) FROM GR-C-KLT-NAAM
               OCCURS 12 REVERSE-VIDEO USING GR-SEL.
            05 LINE 21 COLUMN 02 VALUE
-              "F2=Nieuw  F3=Wijzig  F4=Wis  PgUp/PgDn=Blader  ESC=Stop".
+              "F2=Nieuw  F3=Wijzig  F4=Wis  F5=Details  ESC=Stop".
            05 LINE 23 COLUMN 02 PIC X(76) FROM WS-MSG
               HIGHLIGHT.
            05 LINE 23 COLUMN 78 PIC X USING WS-CONF.
@@ -68,6 +88,24 @@
               HIGHLIGHT.
            05 LINE 23 COLUMN 30 PIC X USING WS-CONF
               BACKGROUND-COLOR 7 FOREGROUND-COLOR 0.
+       01  SCR-CHILD.
+           05 BLANK SCREEN.
+           05 LINE 01 COLUMN 01 VALUE " DETAILS (ORDERS) VOOR: "
+              REVERSE-VIDEO.
+           05 LINE 01 COLUMN 32 PIC X(005) FROM WS-CH-HDR-KEY REVERSE-VIDEO.
+           05 LINE 03 COLUMN 02 VALUE "ORD-ID" HIGHLIGHT.
+           05 LINE 05 COLUMN 02 PIC X(006) FROM CH-C-ORD-ID OCCURS 12.
+           05 LINE 03 COLUMN 14 VALUE "ORD-KLANT-ID" HIGHLIGHT.
+           05 LINE 05 COLUMN 14 PIC X(005) FROM CH-C-ORD-KLANT-ID OCCURS 12.
+           05 LINE 03 COLUMN 26 VALUE "ORD-OMSCHR" HIGHLIGHT.
+           05 LINE 05 COLUMN 26 PIC X(020) FROM CH-C-ORD-OMSCHR OCCURS 12.
+           05 LINE 03 COLUMN 48 VALUE "ORD-BEDRAG" HIGHLIGHT.
+           05 LINE 05 COLUMN 48 PIC Z(005).9(02) FROM CH-C-ORD-BEDRAG
+              OCCURS 12 BLANK WHEN ZERO.
+           05 LINE 21 COLUMN 02 VALUE
+              "Druk op ENTER of ESC om terug te keren".
+           05 LINE 23 COLUMN 02 PIC X(76) FROM WS-MSG HIGHLIGHT.
+           05 LINE 23 COLUMN 78 PIC X USING WS-CH-KEY.
        PROCEDURE DIVISION.
        MAIN-LOGIC.
            OPEN I-O DATA-FILE.
@@ -88,6 +126,8 @@
                     PERFORM DO-EDIT
                  WHEN 1004
                     PERFORM DO-DELETE
+                 WHEN 1005
+                    PERFORM DO-SHOW-CHILDREN
                  WHEN 2001
                     IF WS-SEL > 1
                        SUBTRACT 1 FROM WS-SEL
@@ -172,8 +212,6 @@
            DISPLAY SCR-EDIT.
            ACCEPT SCR-EDIT.
            IF WS-CRT-STATUS NOT = 2005
-              PERFORM CHECK-REFS
-              IF WS-REF-ERR = 1 EXIT PARAGRAPH END-IF
               MOVE WS-SCR-REC TO DATA-REC
               WRITE DATA-REC
                  INVALID KEY
@@ -197,8 +235,6 @@
            DISPLAY SCR-EDIT.
            ACCEPT SCR-EDIT.
            IF WS-CRT-STATUS NOT = 2005
-              PERFORM CHECK-REFS
-              IF WS-REF-ERR = 1 EXIT PARAGRAPH END-IF
               MOVE WS-SCR-REC TO DATA-REC
               REWRITE DATA-REC
                  INVALID KEY
@@ -229,5 +265,40 @@
               MOVE "Verwijderen geannuleerd." TO WS-MSG
            END-IF.
            MOVE 0 TO WS-CRT-STATUS.
-       CHECK-REFS.
-           MOVE 0 TO WS-REF-ERR.
+       DO-SHOW-CHILDREN.
+           IF WS-CNT = 0 EXIT PARAGRAPH END-IF.
+           MOVE GR-KEY(WS-SEL) TO WS-CH-HDR-KEY.
+           INITIALIZE CH-C-ORD-ID.
+           INITIALIZE CH-C-ORD-KLANT-ID.
+           INITIALIZE CH-C-ORD-OMSCHR.
+           INITIALIZE CH-C-ORD-BEDRAG.
+           MOVE 0 TO WS-CH-CNT.
+           MOVE "N" TO WS-EOF.
+           OPEN INPUT CHILD-FILE.
+           IF WS-CH-FS = "00"
+              MOVE GR-KEY(WS-SEL) TO CH-ORD-KLANT-ID
+              START CHILD-FILE KEY IS = CH-ORD-KLANT-ID
+                 INVALID KEY MOVE "Y" TO WS-EOF
+              END-START
+              PERFORM UNTIL WS-EOF = "Y" OR WS-CH-CNT = 12
+                 READ CHILD-FILE NEXT RECORD
+                    AT END MOVE "Y" TO WS-EOF
+                    NOT AT END
+                       IF CH-ORD-KLANT-ID = GR-KEY(WS-SEL)
+                          ADD 1 TO WS-CH-CNT
+                          MOVE CH-ORD-ID TO CH-C-ORD-ID(WS-CH-CNT)
+                          MOVE CH-ORD-KLANT-ID TO CH-C-ORD-KLANT-ID(WS-CH-CNT)
+                          MOVE CH-ORD-OMSCHR TO CH-C-ORD-OMSCHR(WS-CH-CNT)
+                          MOVE CH-ORD-BEDRAG TO CH-C-ORD-BEDRAG(WS-CH-CNT)
+                       ELSE
+                          MOVE "Y" TO WS-EOF
+                       END-IF
+                 END-READ
+              END-PERFORM
+              CLOSE CHILD-FILE
+           END-IF.
+           MOVE "Overzicht gekoppelde records" TO WS-MSG.
+           DISPLAY SCR-CHILD.
+           ACCEPT SCR-CHILD.
+           MOVE 0 TO WS-CRT-STATUS.
+           MOVE SPACES TO WS-MSG.
