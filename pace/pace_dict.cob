@@ -1,6 +1,6 @@
        IDENTIFICATION DIVISION.
        PROGRAM-ID. PACE-DICT.
-       AUTHOR. WANG-SIMULATIE.
+       AUTHOR. LINCOB-SIMULATIE.
 
        ENVIRONMENT DIVISION.
        INPUT-OUTPUT SECTION.
@@ -40,7 +40,7 @@
        01  WS-FLD-STATUS            PIC XX.
        01  WS-ACT-DICT              PIC X(8)  VALUE SPACES.
        01  WS-ACT-DICT-DESC         PIC X(40) VALUE SPACES.
-       01  WS-MESSAGE               PIC X(70) VALUE SPACES.
+       01  WS-MESSAGE               PIC X(68) VALUE SPACES.
        01  WS-EOF                   PIC X     VALUE "N".
        01  WS-IDX                   PIC 99    VALUE 0.
        01  WS-SUB-KLAAR             PIC 9(1)  VALUE 0.
