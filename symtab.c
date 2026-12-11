@@ -150,6 +150,7 @@ void add_file(const char *file_name, const char *filename_str) {
     filetab[file_count].is_indexed = 0;
     filetab[file_count].access_mode = 0;
     filetab[file_count].key_name[0] = '\0';
+    filetab[file_count].alt_key_count = 0;
     filetab[file_count].status_name[0] = '\0';
 
     file_count++;
@@ -346,3 +347,21 @@ void set_symbol_index_var(const char *name, const char *idx_name) {
     }
 }
 
+void add_file_alt_key(const char *file_name, const char *key_name, int allow_duplicates) {
+    FileEntry *f = find_file(file_name);
+    if (!f || f->alt_key_count >= MAX_FILE_ALT_KEYS) return;
+    int idx = f->alt_key_count++;
+    strncpy(f->alt_keys[idx].key_name, key_name, 63);
+    f->alt_keys[idx].key_name[63] = '\0';
+    f->alt_keys[idx].allow_duplicates = allow_duplicates;
+}
+
+int find_file_alt_key_index(FileEntry *f, const char *key_name) {
+    if (!f || !key_name || key_name[0] == '\0') return -1;
+    for (int i = 0; i < f->alt_key_count; i++) {
+        if (strcasecmp(f->alt_keys[i].key_name, key_name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}

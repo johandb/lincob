@@ -70,6 +70,8 @@
 "STATUS"            { return STATUS; }
 "I-O"               { return I_O; }
 "INVALID"           { return INVALID; }
+"ALTERNATE"         { return ALTERNATE; }
+"DUPLICATES"        { return DUPLICATES; }
 "NEXT"              { return NEXT; }
 "PREVIOUS"          { return PREVIOUS; }
 "REWRITE"           { return REWRITE; }

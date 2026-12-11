@@ -3,6 +3,8 @@
 
 #include <stddef.h>
 
+#define MAX_FILE_ALT_KEYS 8
+
 typedef enum { 
     TYPE_NUM, 
     TYPE_STR 
@@ -29,6 +31,11 @@ typedef struct {
 } Symbol;
 
 typedef struct {
+    char key_name[64];
+    int allow_duplicates;
+} FileAltKey;
+
+typedef struct {
     char file_name[64];
     char c_fp_name[64];     /* Bij LINE SEQUENTIAL: fp_..., bij INDEXED: bt_... */
     char filename_str[256];
@@ -37,6 +44,8 @@ typedef struct {
     int access_mode;        /* 0 = SEQUENTIAL, 1 = RANDOM, 2 = DYNAMIC */
     char key_name[64];      /* Naam van RECORD KEY veld */
     char status_name[64];   /* Naam van FILE STATUS variabele (of leeg) */
+    int alt_key_count;
+    FileAltKey alt_keys[MAX_FILE_ALT_KEYS];
 } FileEntry;
 
 typedef struct {
@@ -64,6 +73,9 @@ int get_record_fields(const char *record_name, Symbol **out_fields, int max_fiel
 void set_file_indexed(const char *file_name, int access_mode, const char *key_name, const char *status_name);
 int get_file_count(void);
 FileEntry* get_file_by_index(int idx);
+
+void add_file_alt_key(const char *file_name, const char *key_name, int allow_duplicates);
+int find_file_alt_key_index(FileEntry *f, const char *key_name);
 
 void to_c_name(const char *src, char *dest);
 void add_symbol(const char *name, VarType type, int len, int scale, int is_edited, int has_dot, int is_signed, const char *pic_pattern);

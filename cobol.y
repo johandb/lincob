@@ -102,7 +102,10 @@ static char* next_filler_name(void) {
         int access_mode;   /* 0 = sequential, 1 = random, 2 = dynamic */
         char key_name[64];
         char status_name[64];
-    } file_opts;
+        int alt_count;
+        char alt_names[8][64];
+        int alt_dups[8];
+    } file_opts;    
     struct { 
         int fg; 
         int bg; 
@@ -148,7 +151,7 @@ static char* next_filler_name(void) {
 %token AND OR 
 %token INDEXED ACCESS MODE RANDOM DYNAMIC RECORD KEY STATUS I_O
 %token INVALID NEXT PREVIOUS REWRITE DELETE START
-%token END_WRITE END_REWRITE END_DELETE END_START
+%token END_WRITE END_REWRITE END_DELETE END_START ALTERNATE DUPLICATES
 %token SCREEN BLANK COLUMN USING ACCEPT
 %token FOREGROUND_COLOR BACKGROUND_COLOR BOX HLINE WIDTH HEIGHT REVERSE_VIDEO
 %token HIGHLIGHT BLINK SECURE AUTO_SKIP
@@ -172,6 +175,7 @@ static char* next_filler_name(void) {
 %type <simple_cond> simple_condition
 %type <var_attrs> var_clauses group_clauses
 %type <file_opts> file_clauses
+%type <num> opt_duplicates
 %type <num> opt_access_mode start_op opt_sign
 %type <str> rel_op opt_record_kw field_name opt_redefines
 %type <when_branch> when_clauses when_clause when_true_clauses when_true_clause
@@ -272,6 +276,9 @@ file_control:
         to_c_name($2, c_name);
         if ($6.is_indexed) {
             set_file_indexed($2, $6.access_mode, $6.key_name, $6.status_name);
+            for (int i = 0; i < $6.alt_count; i++) {
+                add_file_alt_key($2, $6.alt_names[i], $6.alt_dups[i]);
+            }
             fprintf(out, "static CobolBTreeFile bt_%s;\n", c_name);
             if ($6.status_name[0] == '\0') {
                 fprintf(out, "static char _dummy_status_%s[2] = \"00\";\n", c_name);
@@ -302,6 +309,16 @@ file_clauses:
     | file_clauses ACCESS opt_mode opt_is opt_access_mode {
         $$ = $1; $$.access_mode = $5;
     }
+    | file_clauses ALTERNATE opt_record_kw KEY opt_is IDENTIFIER opt_duplicates {
+        $$ = $1;
+        if ($$.alt_count < 8) {
+            strncpy($$.alt_names[$$.alt_count], $6, 63);
+            $$.alt_names[$$.alt_count][63] = '\0';
+            $$.alt_dups[$$.alt_count] = $7;
+            $$.alt_count++;
+        }
+        free($6);
+    }
     | file_clauses RECORD KEY opt_is IDENTIFIER {
         $$ = $1;
         strncpy($$.key_name, $5, 63); $$.key_name[63] = '\0';
@@ -314,6 +331,11 @@ file_clauses:
     }
     ;
 
+opt_duplicates:
+    /* leeg */              { $$ = 0; }
+    | WITH DUPLICATES       { $$ = 1; }
+    | DUPLICATES            { $$ = 1; }
+    ;
 opt_is:   /* leeg */ | IS ;
 opt_mode: /* leeg */ | MODE ;
 opt_file: /* leeg */ | FILE_KW ;
@@ -1803,6 +1825,14 @@ stmt_core:
     | READ IDENTIFIER PREVIOUS opt_record_kw AT END_KW inner_statements NOT AT END_KW inner_statements END_READ {
         $$ = new_read_previous($2, $7, $11);
         free($2);
+    }
+    | READ IDENTIFIER KEY opt_is IDENTIFIER INVALID KEY inner_statements END_READ {
+        $$ = new_read_random_key($2, $5, $8, NULL);
+        free($2); free($5);
+    }
+    | READ IDENTIFIER KEY opt_is IDENTIFIER INVALID KEY inner_statements NOT INVALID KEY inner_statements END_READ {
+        $$ = new_read_random_key($2, $5, $8, $12);
+        free($2); free($5);
     }
     | START IDENTIFIER KEY opt_is start_op IDENTIFIER INVALID KEY inner_statements END_START {
         $$ = new_start_indexed($2, $5, $6, $9, NULL);

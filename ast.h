@@ -244,6 +244,7 @@ typedef struct ASTNode {
         struct { char file_name[64]; } close_file;
         struct {
             char target_name[64];
+            char key_name[64];
             struct ASTNode *invalid_branch;
             struct ASTNode *not_invalid_branch;
         } idx_io;
@@ -378,6 +379,7 @@ ASTNode* new_read_random(const char *file_name, ASTNode *invalid_b, ASTNode *not
 ASTNode* new_read_next(const char *file_name, ASTNode *at_end_b, ASTNode *not_at_end_b);
 ASTNode* new_read_previous(const char *file_name, ASTNode *at_end_b, ASTNode *not_at_end_b);
 ASTNode* new_start_indexed(const char *file_name, int op, const char *key_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
+ASTNode* new_read_random_key(const char *file_name, const char *key_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
 
 void generate_c_code(ASTNode *root, FILE *out);
 
@@ -428,5 +430,6 @@ ASTNode* new_move_func(FuncCall func, VarRef dest);
 DisplayItem* new_display_item_func(FuncCall func);
 
 ASTNode* new_move_low_high(VarRef target, int is_high);
+
 
 #endif

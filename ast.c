@@ -139,15 +139,28 @@ static ASTNode* make_idx_io(NodeType type, const char *name, ASTNode *b1, ASTNod
 ASTNode* new_write_indexed(const char *record_var, ASTNode *invalid_b, ASTNode *not_invalid_b) {
     return make_idx_io(NODE_WRITE_INDEXED, record_var, invalid_b, not_invalid_b);
 }
+
 ASTNode* new_rewrite_indexed(const char *record_var, ASTNode *invalid_b, ASTNode *not_invalid_b) {
     return make_idx_io(NODE_REWRITE_INDEXED, record_var, invalid_b, not_invalid_b);
 }
+
 ASTNode* new_delete_indexed(const char *file_name, ASTNode *invalid_b, ASTNode *not_invalid_b) {
     return make_idx_io(NODE_DELETE_INDEXED, file_name, invalid_b, not_invalid_b);
 }
+
 ASTNode* new_read_random(const char *file_name, ASTNode *invalid_b, ASTNode *not_invalid_b) {
     return make_idx_io(NODE_READ_RANDOM, file_name, invalid_b, not_invalid_b);
 }
+
+ASTNode* new_read_random_key(const char *file_name, const char *key_name, ASTNode *invalid_b, ASTNode *not_invalid_b) {
+    ASTNode *n = make_idx_io(NODE_READ_RANDOM, file_name, invalid_b, not_invalid_b);
+    if (key_name) {
+        strncpy(n->data.idx_io.key_name, key_name, 63);
+        n->data.idx_io.key_name[63] = '\0';
+    }
+    return n;
+}
+
 ASTNode* new_read_next(const char *file_name, ASTNode *at_end_b, ASTNode *not_at_end_b) {
     return make_idx_io(NODE_READ_NEXT, file_name, at_end_b, not_at_end_b);
 }
@@ -1265,6 +1278,18 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                         to_c_name(key->cobol_name, key_field_c);
                         fprintf(out, "cob_bt_open(&%s, %s, \"%s\", offsetof(typeof(%s), %s), sizeof(%s), sizeof(%s), %d, %s);\n",
                                 f->c_fp_name, f->filename_str, node->data.open_file.mode, rec->c_name, key_field_c, key->c_name, rec->c_name, key_type_flag, st_expr);
+                        for (int i = 0; i < f->alt_key_count; i++) {
+                            Symbol *ak = find_symbol(f->alt_keys[i].key_name);
+                            if (ak) {
+                                char ak_field_c[64];
+                                to_c_name(ak->cobol_name, ak_field_c);
+                                int ak_type = (ak->type == TYPE_NUM) ? 1 : 0;
+                                print_indent(out, indent);
+                                fprintf(out, "cob_bt_add_alt_key(&%s, offsetof(typeof(%s), %s), sizeof(%s), %d, %s);\n",
+                                        f->c_fp_name, rec->c_name, ak_field_c, ak->c_name, ak_type,
+                                        f->alt_keys[i].allow_duplicates ? "true" : "false");
+                            }
+                        }
                     } else {
                         fprintf(out, "cob_bt_open(&%s, %s, \"%s\", 0, sizeof(%s), sizeof(%s), %d, %s);\n",
                                 f->c_fp_name, f->filename_str, node->data.open_file.mode, key->c_name, rec->c_name, key_type_flag, st_expr);
@@ -1466,7 +1491,12 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 Symbol *rec = find_symbol(f->record_var);
                 char st_expr[128];
                 get_status_c_expr(f, st_expr);
-                fprintf(out, "cob_bt_read_random(&%s, (char *)&%s);\n", f->c_fp_name, rec->c_name);
+                int alt_idx = find_file_alt_key_index(f, node->data.idx_io.key_name);
+                if (alt_idx >= 0) {
+                    fprintf(out, "cob_bt_read_random_alt(&%s, (char *)&%s, %d);\n", f->c_fp_name, rec->c_name, alt_idx);
+                } else {
+                    fprintf(out, "cob_bt_read_random(&%s, (char *)&%s);\n", f->c_fp_name, rec->c_name);
+                }
                 gen_status_branch(out, indent, st_expr, "23", node->data.idx_io.invalid_branch, node->data.idx_io.not_invalid_branch);
                 break;
             }
@@ -1496,7 +1526,14 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                 Symbol *rec = find_symbol(f->record_var);
                 char st_expr[128];
                 get_status_c_expr(f, st_expr);
-                fprintf(out, "cob_bt_start(&%s, (const char *)&%s, %d);\n", f->c_fp_name, rec->c_name, node->data.start_stmt.op);
+                int alt_idx = find_file_alt_key_index(f, node->data.start_stmt.key_name);
+                if (alt_idx >= 0) {
+                    fprintf(out, "cob_bt_start_alt(&%s, (const char *)&%s, %d, %d);\n",
+                            f->c_fp_name, rec->c_name, node->data.start_stmt.op, alt_idx);
+                } else {
+                    fprintf(out, "cob_bt_start(&%s, (const char *)&%s, %d);\n",
+                            f->c_fp_name, rec->c_name, node->data.start_stmt.op);
+                }
                 gen_status_branch(out, indent, st_expr, "23", node->data.start_stmt.invalid_branch, node->data.start_stmt.not_invalid_branch);
                 break;
             }
