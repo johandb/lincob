@@ -31,6 +31,7 @@
        01  WS-FS             PIC XX VALUE SPACES.
        01  WS-REF-FS         PIC XX VALUE SPACES.
        01  WS-REF-ERR        PIC 9(01) VALUE 0.
+
        01  WS-MSG            PIC X(76) VALUE SPACES.
        01  WS-CONF           PIC X VALUE SPACE.
        01  WS-EOF            PIC X VALUE "N".
@@ -207,6 +208,10 @@
            DISPLAY SCR-EDIT.
            ACCEPT SCR-EDIT.
            IF WS-CRT-STATUS NOT = 2005
+              IF SCR-ORD-ID = SPACES
+                 MOVE "Fout: Sleutelveld mag niet leeg zijn!" TO WS-MSG
+                 EXIT PARAGRAPH
+              END-IF
               PERFORM CHECK-REFS
               IF WS-REF-ERR = 1 EXIT PARAGRAPH END-IF
               MOVE WS-SCR-REC TO DATA-REC
@@ -232,6 +237,10 @@
            DISPLAY SCR-EDIT.
            ACCEPT SCR-EDIT.
            IF WS-CRT-STATUS NOT = 2005
+              IF SCR-ORD-ID = SPACES
+                 MOVE "Fout: Sleutelveld mag niet leeg zijn!" TO WS-MSG
+                 EXIT PARAGRAPH
+              END-IF
               PERFORM CHECK-REFS
               IF WS-REF-ERR = 1 EXIT PARAGRAPH END-IF
               MOVE WS-SCR-REC TO DATA-REC

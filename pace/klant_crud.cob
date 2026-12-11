@@ -47,6 +47,11 @@
        01  WS-CH-CNT         PIC 9(02) VALUE 0.
        01  WS-CH-KEY         PIC X(01) VALUE SPACE.
        01  WS-CH-HDR-KEY     PIC X(005).
+       01  WS-CH-SCR-REC.
+           05 CH-SCR-ORD-ID PIC X(006).
+           05 CH-SCR-ORD-KLANT-ID PIC X(005).
+           05 CH-SCR-ORD-OMSCHR PIC X(020).
+           05 CH-SCR-ORD-BEDRAG PIC 9(005)V9(02).
        01  CH-C-ORD-ID PIC X(006) OCCURS 12 TIMES.
        01  CH-C-ORD-KLANT-ID PIC X(005) OCCURS 12 TIMES.
        01  CH-C-ORD-OMSCHR PIC X(020) OCCURS 12 TIMES.
@@ -103,9 +108,33 @@
            05 LINE 05 COLUMN 48 PIC Z(005).9(02) FROM CH-C-ORD-BEDRAG
               OCCURS 12 BLANK WHEN ZERO.
            05 LINE 21 COLUMN 02 VALUE
-              "Druk op ENTER of ESC om terug te keren".
+              "F2=Nieuw  ENTER/ESC=Terug".
            05 LINE 23 COLUMN 02 PIC X(76) FROM WS-MSG HIGHLIGHT.
            05 LINE 23 COLUMN 78 PIC X USING WS-CH-KEY.
+       01  SCR-CH-EDIT.
+           05 BLANK SCREEN.
+           05 LINE 01 COLUMN 01 VALUE " NIEUW DETAIL RECORD: ORDERS "
+              REVERSE-VIDEO.
+           05 LINE 04 COLUMN 02 VALUE "ORD-ID : ".
+           05 LINE 04 COLUMN 20 PIC X(006) USING CH-SCR-ORD-ID
+              BACKGROUND-COLOR 7 FOREGROUND-COLOR 0.
+
+           05 LINE 05 COLUMN 02 VALUE "ORD-KLANT-ID : ".
+           05 LINE 05 COLUMN 20 PIC X(005) FROM CH-SCR-ORD-KLANT-ID
+              HIGHLIGHT.
+
+           05 LINE 06 COLUMN 02 VALUE "ORD-OMSCHR : ".
+           05 LINE 06 COLUMN 20 PIC X(020) USING CH-SCR-ORD-OMSCHR
+              BACKGROUND-COLOR 7 FOREGROUND-COLOR 0.
+
+           05 LINE 07 COLUMN 02 VALUE "ORD-BEDRAG : ".
+           05 LINE 07 COLUMN 20 PIC Z(005).9(02) USING CH-SCR-ORD-BEDRAG
+              BLANK WHEN ZERO
+              BACKGROUND-COLOR 7 FOREGROUND-COLOR 0.
+
+           05 LINE 21 COLUMN 02 VALUE
+              "ENTER=Opslaan   ESC=Annuleren".
+           05 LINE 23 COLUMN 02 PIC X(76) FROM WS-MSG HIGHLIGHT.
        PROCEDURE DIVISION.
        MAIN-LOGIC.
            OPEN I-O DATA-FILE.
@@ -212,6 +241,10 @@
            DISPLAY SCR-EDIT.
            ACCEPT SCR-EDIT.
            IF WS-CRT-STATUS NOT = 2005
+              IF SCR-KLT-ID = SPACES
+                 MOVE "Fout: Sleutelveld mag niet leeg zijn!" TO WS-MSG
+                 EXIT PARAGRAPH
+              END-IF
               MOVE WS-SCR-REC TO DATA-REC
               WRITE DATA-REC
                  INVALID KEY
@@ -235,6 +268,10 @@
            DISPLAY SCR-EDIT.
            ACCEPT SCR-EDIT.
            IF WS-CRT-STATUS NOT = 2005
+              IF SCR-KLT-ID = SPACES
+                 MOVE "Fout: Sleutelveld mag niet leeg zijn!" TO WS-MSG
+                 EXIT PARAGRAPH
+              END-IF
               MOVE WS-SCR-REC TO DATA-REC
               REWRITE DATA-REC
                  INVALID KEY
@@ -297,8 +334,37 @@
               END-PERFORM
               CLOSE CHILD-FILE
            END-IF.
-           MOVE "Overzicht gekoppelde records" TO WS-MSG.
            DISPLAY SCR-CHILD.
            ACCEPT SCR-CHILD.
+           IF WS-CRT-STATUS = 1002
+              PERFORM DO-ADD-CHILD
+              PERFORM DO-SHOW-CHILDREN
+           END-IF.
            MOVE 0 TO WS-CRT-STATUS.
            MOVE SPACES TO WS-MSG.
+       DO-ADD-CHILD.
+           INITIALIZE WS-CH-SCR-REC.
+           MOVE WS-CH-HDR-KEY TO CH-SCR-ORD-KLANT-ID.
+           MOVE "Nieuw gekoppeld record invoeren" TO WS-MSG.
+           DISPLAY SCR-CH-EDIT.
+           ACCEPT SCR-CH-EDIT.
+           IF WS-CRT-STATUS NOT = 2005
+              IF CH-SCR-ORD-ID = SPACES
+                 MOVE "Fout: Sleutelveld mag niet leeg zijn!" TO WS-MSG
+                 EXIT PARAGRAPH
+              END-IF
+              OPEN I-O CHILD-FILE
+              IF WS-CH-FS = "35"
+                 OPEN OUTPUT CHILD-FILE
+                 CLOSE CHILD-FILE
+                 OPEN I-O CHILD-FILE
+              END-IF
+              MOVE WS-CH-SCR-REC TO CHILD-REC
+              WRITE CHILD-REC
+                 INVALID KEY
+                    MOVE "Sleutel bestaat al!" TO WS-MSG
+                 NOT INVALID KEY
+                    MOVE "Gekoppeld record toegevoegd." TO WS-MSG
+              END-WRITE
+              CLOSE CHILD-FILE
+           END-IF.

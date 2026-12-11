@@ -735,6 +735,17 @@
              END-STRING
              PERFORM WRITE-LINE
 
+             MOVE "       01  WS-CH-SCR-REC." TO WS-LINE-BUF
+             PERFORM WRITE-LINE
+             PERFORM VARYING WS-IDX FROM 1 BY 1 UNTIL WS-IDX > WS-CHILD-CNT
+                STRING "           05 CH-SCR-"
+                       FUNCTION TRIM(WC-NAME(WS-IDX))
+                       " PIC " FUNCTION TRIM(WC-PIC(WS-IDX)) "."
+                   DELIMITED BY SIZE INTO WS-LINE-BUF
+                END-STRING
+                PERFORM WRITE-LINE
+             END-PERFORM
+
              PERFORM VARYING WS-IDX FROM 1 BY 1 UNTIL WS-IDX > WS-CHILD-CNT
                 STRING "       01  CH-C-"
                     FUNCTION TRIM(WC-NAME(WS-IDX))
@@ -982,24 +993,108 @@
                        END-STRING
                        PERFORM WRITE-LINE
                     END-IF
+                    
                     ADD WS-DISP-W TO WS-COL-POS
                     ADD 2 TO WS-COL-POS
                  END-IF
               END-PERFORM
+              
               MOVE "           05 LINE 21 COLUMN 02 VALUE" TO WS-LINE-BUF
               PERFORM WRITE-LINE
-              STRING "              " WS-Q "Druk op ENTER of ESC om terug te keren" WS-Q "."
-                 DELIMITED BY SIZE INTO WS-LINE-BUF
+              STRING "              " WS-Q
+                  "F2=Nieuw  ENTER/ESC=Terug" WS-Q "."
+              DELIMITED BY SIZE INTO WS-LINE-BUF
               END-STRING
               PERFORM WRITE-LINE
+
               MOVE "           05 LINE 23 COLUMN 02 PIC X(76) FROM WS-MSG HIGHLIGHT."
                 TO WS-LINE-BUF
               PERFORM WRITE-LINE
               MOVE "           05 LINE 23 COLUMN 78 PIC X USING WS-CH-KEY."
                 TO WS-LINE-BUF
               PERFORM WRITE-LINE
+              
+              MOVE "       01  SCR-CH-EDIT." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "           05 BLANK SCREEN." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              STRING "           05 LINE 01 COLUMN 01 VALUE " WS-Q
+                  " NIEUW DETAIL RECORD: " FUNCTION TRIM(WS-CHILD-TABLE)
+                  " " WS-Q
+                 DELIMITED BY SIZE INTO WS-LINE-BUF
+              END-STRING
+              PERFORM WRITE-LINE
+              MOVE "              REVERSE-VIDEO." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE 4 TO WS-ROW-NUM
+              PERFORM VARYING WS-IDX FROM 1 BY 1 UNTIL WS-IDX > WS-CHILD-CNT
+              IF WS-ROW-NUM <= 19
+                 MOVE WS-ROW-NUM TO WS-TMP-NUM
+                 PERFORM FMT-2DIG
+                 MOVE WS-FMT-OUT(1:2) TO WS-ROW-STR
+                 STRING "           05 LINE " WS-ROW-STR
+                        " COLUMN 02 VALUE " WS-Q
+                        WC-NAME(WS-IDX) " : " WS-Q "."
+                    DELIMITED BY SIZE INTO WS-LINE-BUF
+                 END-STRING
+                 PERFORM WRITE-LINE
+                 
+                    IF WC-NAME(WS-IDX) = WS-CHILD-FK-NAME
+                       STRING "           05 LINE " WS-ROW-STR
+                              " COLUMN 20 PIC "
+                              FUNCTION TRIM(WC-SCR-PIC(WS-IDX))
+                              " FROM CH-SCR-"
+                              FUNCTION TRIM(WC-NAME(WS-IDX))
+                          DELIMITED BY SIZE INTO WS-LINE-BUF
+                       END-STRING
+                       PERFORM WRITE-LINE
+                       MOVE "              HIGHLIGHT." TO WS-LINE-BUF
+                       PERFORM WRITE-LINE
+                    ELSE
+                       IF WC-TYPE(WS-IDX) = "9"
+                          STRING "           05 LINE " WS-ROW-STR
+                                 " COLUMN 20 PIC "
+                                 FUNCTION TRIM(WC-SCR-PIC(WS-IDX))
+                                 " USING CH-SCR-"
+                                 FUNCTION TRIM(WC-NAME(WS-IDX))
+                             DELIMITED BY SIZE INTO WS-LINE-BUF
+                          END-STRING
+                          PERFORM WRITE-LINE
+                          MOVE "              BLANK WHEN ZERO" TO WS-LINE-BUF
+                          PERFORM WRITE-LINE
+                          MOVE "              BACKGROUND-COLOR 7 FOREGROUND-COLOR 0."
+                            TO WS-LINE-BUF
+                       ELSE
+                          STRING "           05 LINE " WS-ROW-STR
+                                 " COLUMN 20 PIC "
+                                 FUNCTION TRIM(WC-SCR-PIC(WS-IDX))
+                                 " USING CH-SCR-"
+                                 FUNCTION TRIM(WC-NAME(WS-IDX))
+                             DELIMITED BY SIZE INTO WS-LINE-BUF
+                          END-STRING
+                          PERFORM WRITE-LINE
+                          MOVE "              BACKGROUND-COLOR 7 FOREGROUND-COLOR 0."
+                            TO WS-LINE-BUF
+                       END-IF
+                       PERFORM WRITE-LINE
+                    END-IF
+                    
+                    PERFORM WRITE-LINE
+                    ADD 1 TO WS-ROW-NUM
+              END-IF
+              END-PERFORM
+              MOVE "           05 LINE 21 COLUMN 02 VALUE" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              STRING "              " WS-Q
+                  "ENTER=Opslaan   ESC=Annuleren" WS-Q "."
+                 DELIMITED BY SIZE INTO WS-LINE-BUF
+              END-STRING
+              PERFORM WRITE-LINE
+              MOVE "           05 LINE 23 COLUMN 02 PIC X(76) FROM WS-MSG HIGHLIGHT."
+                TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              
            END-IF.
-
 
        GEN-PROC-DIV.
            MOVE "       PROCEDURE DIVISION." TO WS-LINE-BUF.
@@ -1311,6 +1406,31 @@
            
            MOVE "           IF WS-CRT-STATUS NOT = 2005" TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
+           
+           IF WT-TYPE(WS-KEY-IDX) = "9"
+              STRING "              IF SCR-"
+                     FUNCTION TRIM(WT-NAME(WS-KEY-IDX)) " = 0"
+                 DELIMITED BY SIZE INTO WS-LINE-BUF
+              END-STRING
+           ELSE
+              STRING "              IF SCR-"
+                     FUNCTION TRIM(WT-NAME(WS-KEY-IDX)) " = SPACES"
+                 DELIMITED BY SIZE INTO WS-LINE-BUF
+              END-STRING
+           END-IF.
+           PERFORM WRITE-LINE.
+           STRING "                 MOVE " WS-Q
+                  "Fout: Sleutelveld mag niet leeg zijn!" WS-Q
+                  " TO WS-MSG"
+              DELIMITED BY SIZE INTO WS-LINE-BUF
+           END-STRING.
+           PERFORM WRITE-LINE.
+           MOVE "                 EXIT PARAGRAPH" TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           MOVE "              END-IF" TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           
+           
            IF WS-HAS-REF = 1
               MOVE "              PERFORM CHECK-REFS" TO WS-LINE-BUF
               PERFORM WRITE-LINE
@@ -1389,6 +1509,31 @@
            
            MOVE "           IF WS-CRT-STATUS NOT = 2005" TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
+           
+           IF WT-TYPE(WS-KEY-IDX) = "9"
+              STRING "              IF SCR-"
+                     FUNCTION TRIM(WT-NAME(WS-KEY-IDX)) " = 0"
+                 DELIMITED BY SIZE INTO WS-LINE-BUF
+              END-STRING
+           ELSE
+              STRING "              IF SCR-"
+                     FUNCTION TRIM(WT-NAME(WS-KEY-IDX)) " = SPACES"
+                 DELIMITED BY SIZE INTO WS-LINE-BUF
+              END-STRING
+           END-IF.
+           PERFORM WRITE-LINE.
+           STRING "                 MOVE " WS-Q
+                  "Fout: Sleutelveld mag niet leeg zijn!" WS-Q
+                  " TO WS-MSG"
+              DELIMITED BY SIZE INTO WS-LINE-BUF
+           END-STRING.
+           PERFORM WRITE-LINE.
+           MOVE "                 EXIT PARAGRAPH" TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           MOVE "              END-IF" TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           
+           
            IF WS-HAS-REF = 1
               MOVE "              PERFORM CHECK-REFS" TO WS-LINE-BUF
               PERFORM WRITE-LINE
@@ -1642,13 +1787,105 @@
                      " TO WS-MSG."
                  DELIMITED BY SIZE INTO WS-LINE-BUF
               END-STRING
-              PERFORM WRITE-LINE
+              
               MOVE "           DISPLAY SCR-CHILD." TO WS-LINE-BUF
               PERFORM WRITE-LINE
               MOVE "           ACCEPT SCR-CHILD." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "           IF WS-CRT-STATUS = 1002" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              PERFORM DO-ADD-CHILD" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              PERFORM DO-SHOW-CHILDREN" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "           END-IF." TO WS-LINE-BUF
               PERFORM WRITE-LINE
               MOVE "           MOVE 0 TO WS-CRT-STATUS." TO WS-LINE-BUF
               PERFORM WRITE-LINE
               MOVE "           MOVE SPACES TO WS-MSG." TO WS-LINE-BUF
               PERFORM WRITE-LINE
+         
+              MOVE "       DO-ADD-CHILD." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "           INITIALIZE WS-CH-SCR-REC." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              STRING "           MOVE WS-CH-HDR-KEY TO CH-SCR-"
+                     FUNCTION TRIM(WS-CHILD-FK-NAME) "."
+                 DELIMITED BY SIZE INTO WS-LINE-BUF
+              END-STRING
+              PERFORM WRITE-LINE
+              STRING "           MOVE " WS-Q "Nieuw gekoppeld record invoeren"
+                     WS-Q " TO WS-MSG."
+                 DELIMITED BY SIZE INTO WS-LINE-BUF
+              END-STRING
+              PERFORM WRITE-LINE
+              MOVE "           DISPLAY SCR-CH-EDIT." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "           ACCEPT SCR-CH-EDIT." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "           IF WS-CRT-STATUS NOT = 2005" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              
+              IF WC-TYPE(WS-CHILD-KEY-IDX) = "9"
+                 STRING "              IF CH-SCR-"
+                        FUNCTION TRIM(WC-NAME(WS-CHILD-KEY-IDX)) " = 0"
+                    DELIMITED BY SIZE INTO WS-LINE-BUF
+                 END-STRING
+              ELSE
+                 STRING "              IF CH-SCR-"
+                        FUNCTION TRIM(WC-NAME(WS-CHILD-KEY-IDX)) " = SPACES"
+                    DELIMITED BY SIZE INTO WS-LINE-BUF
+                 END-STRING
+              END-IF
+              PERFORM WRITE-LINE
+              STRING "                 MOVE " WS-Q
+                     "Fout: Sleutelveld mag niet leeg zijn!" WS-Q
+                     " TO WS-MSG"
+                 DELIMITED BY SIZE INTO WS-LINE-BUF
+              END-STRING
+              PERFORM WRITE-LINE
+              MOVE "                 EXIT PARAGRAPH" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              END-IF" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              
+              MOVE "              OPEN I-O CHILD-FILE" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              STRING "              IF WS-CH-FS = " WS-Q "35" WS-Q
+                 DELIMITED BY SIZE INTO WS-LINE-BUF
+              END-STRING
+              PERFORM WRITE-LINE
+              MOVE "                 OPEN OUTPUT CHILD-FILE" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "                 CLOSE CHILD-FILE" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "                 OPEN I-O CHILD-FILE" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              END-IF" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              MOVE WS-CH-SCR-REC TO CHILD-REC" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              WRITE CHILD-REC" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "                 INVALID KEY" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              STRING "                    MOVE " WS-Q
+                     "Sleutel bestaat al!" WS-Q " TO WS-MSG"
+                 DELIMITED BY SIZE INTO WS-LINE-BUF
+              END-STRING
+              PERFORM WRITE-LINE
+              MOVE "                 NOT INVALID KEY" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              STRING "                    MOVE " WS-Q
+                     "Gekoppeld record toegevoegd." WS-Q " TO WS-MSG"
+                 DELIMITED BY SIZE INTO WS-LINE-BUF
+              END-STRING
+              PERFORM WRITE-LINE
+              MOVE "              END-WRITE" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              CLOSE CHILD-FILE" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "           END-IF." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
            END-IF.
+     
