@@ -31,8 +31,6 @@ Compile all three COBOL modules into a single executable:
 ./pace
 ```
 
-![Pace Screenshots](pace-1.png)
-
 ![Pace Screenshots](pace-2.png)
 
 ![Pace Screenshots](pace-3.png)
