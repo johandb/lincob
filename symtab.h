@@ -37,6 +37,7 @@ typedef struct {
 
 typedef struct {
     char file_name[64];
+    int filename_is_var; 
     char c_fp_name[64];     /* Bij LINE SEQUENTIAL: fp_..., bij INDEXED: bt_... */
     char filename_str[256];
     char record_var[64];
@@ -63,7 +64,7 @@ typedef struct {
     char str_val[128];      /* Inclusief aanhalingstekens, bijv. "\"J\"" */
 } Cond88Entry;
 
-void add_file(const char *file_name, const char *filename_str);
+void add_file(const char *file_name, const char *filename_str, int is_var);
 void set_file_record(const char *file_name, const char *record_var);
 FileEntry* find_file(const char *file_name);
 FileEntry* find_file_by_record(const char *record_var);

@@ -131,7 +131,7 @@ void format_var_ref(const char *var_name, const char *idx_var, int idx_num, char
     }
 }
 
-void add_file(const char *file_name, const char *filename_str) {
+void add_file(const char *file_name, const char *filename_str, int is_var) {
     if (file_count >= 32) {
         fprintf(stderr, "Fout: Te veel bestanden gedeclareerd\n");
         exit(1);
@@ -152,6 +152,7 @@ void add_file(const char *file_name, const char *filename_str) {
     filetab[file_count].key_name[0] = '\0';
     filetab[file_count].alt_key_count = 0;
     filetab[file_count].status_name[0] = '\0';
+    filetab[file_count].filename_is_var = is_var;
 
     file_count++;
 }

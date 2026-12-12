@@ -26,6 +26,7 @@
 "COLUMN"|"COL"      { return COLUMN; }
 "USING"             { return USING; }
 "ACCEPT"            { return ACCEPT; }
+"COMMAND-LINE"      { return COMMAND_LINE_KW; }
 "FOREGROUND-COLOR"  { return FOREGROUND_COLOR; }
 "BACKGROUND-COLOR"  { return BACKGROUND_COLOR; }
 "REVERSE-VIDEO"     { return REVERSE_VIDEO; }
@@ -171,6 +172,8 @@
 "END-UNSTRING"      { return END_UNSTRING; }
 
 "FUNCTION"          { return FUNCTION_KW; }
+"LENGTH"            { return LENGTH_KW; }
+"OF"                { /* Optioneel koppelwoord, mag genegeerd worden */ }
 
 ">="                { return GE; }
 "<="                { return LE; }
@@ -193,6 +196,7 @@
 
 "SPACES"|"SPACE"            { return SPACES_KW; }
 "ZEROS"|"ZEROES"|"ZERO"     { return ZEROS_KW; }
+"NUMERIC"                   { return NUMERIC_KW; }
 "QUOTE"|"QUOTES"            { yylval.str = strdup("\"\\\"\""); return STRING_LITERAL; }
 "LOW-VALUE"     |
 "LOW-VALUES"    { return LOW_VALUES; }

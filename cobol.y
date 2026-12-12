@@ -146,6 +146,7 @@ static char* next_filler_name(void) {
 %token SIGN TRAILING SEPARATE
 %token <str> STRING_LITERAL IDENTIFIER PIC_PATTERN DEC_LITERAL
 %token <num> NUMBER
+%token COMMAND_LINE_KW LENGTH_KW
 %token LOW_VALUES HIGH_VALUES
 %token COMPUTE PLUS MINUS MUL DIV LPAREN RPAREN COLON
 %token AND OR 
@@ -156,7 +157,7 @@ static char* next_filler_name(void) {
 %token FOREGROUND_COLOR BACKGROUND_COLOR BOX HLINE WIDTH HEIGHT REVERSE_VIDEO
 %token HIGHLIGHT BLINK SECURE AUTO_SKIP
 %token EVALUATE WHEN OTHER TRUE_KW END_EVALUATE
-%token SPACES_KW ZEROS_KW
+%token SPACES_KW ZEROS_KW NUMERIC_KW
 %token OCCURS TIMES VARYING
 %token STRING_KW UNSTRING_KW DELIMITED SIZE_KW END_STRING END_UNSTRING
 %token LINKAGE CALL REFERENCE CONTENT EXIT_KW PROGRAM_KW GOBACK PARAGRAPH_KW
@@ -271,7 +272,31 @@ file_controls:
 
 file_control:
     SELECT IDENTIFIER ASSIGN TO STRING_LITERAL file_clauses DOT {
-        add_file($2, $5);
+        add_file($2, $5, 0);
+        char c_name[64];
+        to_c_name($2, c_name);
+        if ($6.is_indexed) {
+            set_file_indexed($2, $6.access_mode, $6.key_name, $6.status_name);
+            for (int i = 0; i < $6.alt_count; i++) {
+                add_file_alt_key($2, $6.alt_names[i], $6.alt_dups[i]);
+            }
+            fprintf(out, "static CobolBTreeFile bt_%s;\n", c_name);
+            if ($6.status_name[0] == '\0') {
+                fprintf(out, "static char _dummy_status_%s[2] = \"00\";\n", c_name);
+            }
+        } else {
+            FileEntry *f = find_file($2);
+            if (f && $6.status_name[0] != '\0') {
+                strncpy(f->status_name, $6.status_name, 63);
+                f->status_name[63] = '\0';
+            }
+            fprintf(out, "static FILE *fp_%s = NULL;\n", c_name);
+        }
+        free($2);
+        free($5);
+    }
+    | SELECT IDENTIFIER ASSIGN TO IDENTIFIER file_clauses DOT {
+        add_file($2, $5, 1);
         char c_name[64];
         to_c_name($2, c_name);
         if ($6.is_indexed) {
@@ -775,6 +800,17 @@ func_call:
         $$ = make_func_call($2, 1, 2, NULL, empty, alloc_func_call($4));
         free($2);
     }
+    | FUNCTION_KW LENGTH_KW LPAREN STRING_LITERAL RPAREN {
+        VarRef empty = {0};
+        $$ = make_func_call("LENGTH", 1, 1, $4, empty, NULL);
+    }
+    | FUNCTION_KW LENGTH_KW LPAREN var_ref RPAREN {
+        $$ = make_func_call("LENGTH", 1, 0, NULL, $4, NULL);
+    }
+    | FUNCTION_KW LENGTH_KW LPAREN func_call RPAREN {
+        VarRef empty = {0};
+        $$ = make_func_call("LENGTH", 1, 2, NULL, empty, alloc_func_call($4));
+    }
     ;
 
 opt_occurs:
@@ -1228,6 +1264,26 @@ simple_condition:
         $$.right_type = OP_NUM;
         $$.right_num = $3;
     }
+    | var_ref IS NUMERIC_KW {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        $$.right_type = OP_NUMERIC;
+    }
+    | var_ref NUMERIC_KW {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        $$.right_type = OP_NUMERIC;
+    }
+    | var_ref IS NOT NUMERIC_KW {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        $$.right_type = OP_NOT_NUMERIC;
+    }
+    | var_ref NOT NUMERIC_KW {
+        memset(&$$, 0, sizeof($$));
+        $$.left_ref = $1;
+        $$.right_type = OP_NOT_NUMERIC;
+    }
     | var_ref rel_op DEC_LITERAL {
         memset(&$$, 0, sizeof($$));
         $$.left_ref = $1;
@@ -1388,6 +1444,29 @@ simple_condition:
             $$.right_type = OP_STR;
             $$.right_str = strdup(c88->str_val);
         }
+    }
+    | LENGTH_KW var_ref rel_op NUMBER {
+        memset(&$$, 0, sizeof($$));
+        $$.left_expr = new_expr_func_len(0, NULL, $2, NULL);
+        strncpy($$.op, $3, 3); $$.op[3] = '\0';
+        $$.right_type = OP_NUM;
+        $$.right_num = $4;
+    }
+    | LENGTH_KW STRING_LITERAL rel_op NUMBER {
+        VarRef empty = {0};
+        memset(&$$, 0, sizeof($$));
+        $$.left_expr = new_expr_func_len(1, $2, empty, NULL);
+        strncpy($$.op, $3, 3); $$.op[3] = '\0';
+        $$.right_type = OP_NUM;
+        $$.right_num = $4;
+    }
+    | LENGTH_KW func_call rel_op NUMBER {
+        VarRef empty = {0};
+        memset(&$$, 0, sizeof($$));
+        $$.left_expr = new_expr_func_len(2, NULL, empty, alloc_func_call($2));
+        strncpy($$.op, $3, 3); $$.op[3] = '\0';
+        $$.right_type = OP_NUM;
+        $$.right_num = $4;
     }
     ;
 
@@ -1852,11 +1931,11 @@ stmt_core:
     | STRING_KW string_parts INTO var_ref opt_end_string {
         $$ = new_string_stmt($2, $4);
     }
-    | UNSTRING_KW var_ref DELIMITED opt_by SPACES_KW INTO unstring_targets opt_end_unstring {
-        $$ = new_unstring_stmt($2, 1, NULL, $7);
+    | UNSTRING_KW var_ref DELIMITED opt_by opt_all SPACES_KW INTO unstring_targets opt_end_unstring {
+        $$ = new_unstring_stmt($2, 1, NULL, $8);
     }
-    | UNSTRING_KW var_ref DELIMITED opt_by STRING_LITERAL INTO unstring_targets opt_end_unstring {
-        $$ = new_unstring_stmt($2, 0, $5, $7);
+    | UNSTRING_KW var_ref DELIMITED opt_by opt_all STRING_LITERAL INTO unstring_targets opt_end_unstring {
+        $$ = new_unstring_stmt($2, 0, $6, $8);
     }
     | SET var_ref TO NUMBER {
         Symbol *s = find_symbol($2.name);
@@ -1933,6 +2012,7 @@ accept_dt_source:
     | DATE_KW YYYYMMDD_KW   { $$ = 2; }
     | TIME_KW               { $$ = 3; }
     | DAY_OF_WEEK_KW        { $$ = 4; }
+    | COMMAND_LINE_KW       { $$ = 5; }
     ;
 
 opt_no_advancing:
@@ -2015,6 +2095,17 @@ expr:
         else { fprintf(stderr, "Fout op regel %d: Onbekende numerieke functie '%s'\n", yylineno, $2); exit(1); }
         free($2);
     }
+    | FUNCTION_KW LENGTH_KW LPAREN STRING_LITERAL RPAREN {
+        VarRef empty = {0};
+        $$ = new_expr_func_len(1, $4, empty, NULL);
+    }
+    | FUNCTION_KW LENGTH_KW LPAREN var_ref RPAREN {
+        $$ = new_expr_func_len(0, NULL, $4, NULL);
+    }
+    | FUNCTION_KW LENGTH_KW LPAREN func_call RPAREN {
+        VarRef empty = {0};
+        $$ = new_expr_func_len(2, NULL, empty, alloc_func_call($4));
+    }
     ;
 
 when_clauses:
@@ -2057,7 +2148,11 @@ when_true_clause:
     }
     ;
 
-opt_by:         /* leeg */ | BY ;
+opt_by:         
+    /* leeg */ 
+    | BY
+    ;
+opt_all:        /* leeg */ | ALL ;    
 opt_end_string: /* leeg */ | END_STRING ;
 opt_end_unstring: /* leeg */ | END_UNSTRING ;
 

@@ -82,7 +82,9 @@ static void format_func_call(FuncCall fc, char *out_buf, size_t out_sz) {
         snprintf(out_buf, out_sz, "cob_func_lower_case(%s)", arg_expr);
     } else if (strcasecmp(fc.func_name, "TRIM") == 0) {
         snprintf(out_buf, out_sz, "cob_func_trim(%s)", arg_expr);
-    } else {
+    } else if (strcasecmp(fc.func_name, "REVERSE") == 0) {
+        snprintf(out_buf, out_sz, "({ static char _rev[512]; const char *_s = %s; size_t _l = strlen(_s); if (_l > 511) _l = 511; for (size_t _i = 0; _i < _l; _i++) _rev[_i] = _s[_l - 1 - _i]; _rev[_l] = '\\0'; _rev; })", arg_expr);
+    }else {
         fprintf(stderr, "Fout: Onbekende tekstfunctie 'FUNCTION %s'\n", fc.func_name);
         exit(1);
     }
@@ -865,11 +867,11 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                     fprintf(out, "cob_substr_write(%s, %d, %s, %s, %s);\n",
                             ref, dst->length, start_e, len_e, fexpr);
                 } else if (dst && dst->is_linkage) {
-                    fprintf(out, "snprintf(%s, %d, \"%%s\", %s);\n",
-                            ref, dst->length + 1, fexpr);
+                    fprintf(out, "snprintf(%s, %d, \"%%.*s\", %d, %s);\n",
+                            ref, dst->length + 1, dst->length, fexpr);
                 } else {
-                    fprintf(out, "snprintf(%s, sizeof(%s), \"%%s\", %s);\n",
-                            ref, ref, fexpr);
+                    fprintf(out, "snprintf(%s, sizeof(%s), \"%%.*s\", (int)(sizeof(%s) - 1), %s);\n",
+                            ref, ref, ref, fexpr);
                 }
                 gen_sync_redefines(node->data.move_func.dest.name, out, indent);
                 break;
@@ -1267,6 +1269,18 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
             case NODE_OPEN_FILE: {
                 FileEntry *f = find_file(node->data.open_file.file_name);
                 if (!f) { fprintf(stderr, "Fout: Onbekend bestand '%s'\n", node->data.open_file.file_name); exit(1); }
+                char fname_expr[256];
+                if (f->filename_is_var) {
+                    Symbol *fsym = find_symbol(f->filename_str);
+                    if (!fsym) {
+                        fprintf(stderr, "Fout: Onbekende variabele '%s' in ASSIGN TO\n", f->filename_str);
+                        exit(1);
+                    }
+                    snprintf(fname_expr, sizeof(fname_expr), "%s", fsym->c_name);
+                } else {
+                    snprintf(fname_expr, sizeof(fname_expr), "%s", f->filename_str);
+                }
+
                 if (f->is_indexed) {
                     Symbol *rec = find_symbol(f->record_var);
                     Symbol *key = find_symbol(f->key_name);
@@ -1277,7 +1291,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                         char key_field_c[64];
                         to_c_name(key->cobol_name, key_field_c);
                         fprintf(out, "cob_bt_open(&%s, %s, \"%s\", offsetof(typeof(%s), %s), sizeof(%s), sizeof(%s), %d, %s);\n",
-                                f->c_fp_name, f->filename_str, node->data.open_file.mode, rec->c_name, key_field_c, key->c_name, rec->c_name, key_type_flag, st_expr);
+                                f->c_fp_name, fname_expr, node->data.open_file.mode, rec->c_name, key_field_c, key->c_name, rec->c_name, key_type_flag, st_expr);
                         for (int i = 0; i < f->alt_key_count; i++) {
                             Symbol *ak = find_symbol(f->alt_keys[i].key_name);
                             if (ak) {
@@ -1292,7 +1306,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                         }
                     } else {
                         fprintf(out, "cob_bt_open(&%s, %s, \"%s\", 0, sizeof(%s), sizeof(%s), %d, %s);\n",
-                                f->c_fp_name, f->filename_str, node->data.open_file.mode, key->c_name, rec->c_name, key_type_flag, st_expr);
+                                f->c_fp_name, fname_expr, node->data.open_file.mode, key->c_name, rec->c_name, key_type_flag, st_expr);
                     }
                 } else {
                     if (f->status_name[0] != '\0') {
@@ -1304,7 +1318,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                         print_indent(out, indent);
                         fprintf(out, "} else {\n");
                         print_indent(out, indent + 1);
-                        fprintf(out, "%s = fopen(%s, \"%s\");\n", f->c_fp_name, f->filename_str, node->data.open_file.mode);
+                        fprintf(out, "%s = fopen(%s, \"%s\");\n", f->c_fp_name, fname_expr, node->data.open_file.mode);
                         print_indent(out, indent + 1);
                         fprintf(out, "if (!%s) {\n", f->c_fp_name);
                         print_indent(out, indent + 2);
@@ -1319,7 +1333,7 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
                         print_indent(out, indent);
                         fprintf(out, "}\n");
                     } else {
-                        fprintf(out, "%s = fopen(%s, \"%s\");\n", f->c_fp_name, f->filename_str, node->data.open_file.mode);
+                        fprintf(out, "%s = fopen(%s, \"%s\");\n", f->c_fp_name, fname_expr, node->data.open_file.mode);
                         print_indent(out, indent);
                         fprintf(out, "if (!%s) { perror(\"Fout bij openen bestand\"); exit(1); }\n", f->c_fp_name);
                     }
@@ -1881,26 +1895,30 @@ static void gen_nodes(ASTNode *node, FILE *out, int indent) {
 
                 fprintf(out, "{\n");
                 print_indent(out, indent + 1);
-                fprintf(out, "struct timeval _tv; gettimeofday(&_tv, NULL);\n");
-                print_indent(out, indent + 1);
-                fprintf(out, "struct tm *_tm = localtime(&_tv.tv_sec);\n");
-                print_indent(out, indent + 1);
-                fprintf(out, "char _dt_buf[32];\n");
+                fprintf(out, "char _dt_buf[128];\n");
                 print_indent(out, indent + 1);
 
                 switch (node->data.accept_dt.dt_type) {
                     case 1: /* DATE (YYMMDD) */
-                        fprintf(out, "snprintf(_dt_buf, sizeof(_dt_buf), \"%%02d%%02d%%02d\", _tm->tm_year %% 100, _tm->tm_mon + 1, _tm->tm_mday);\n");
-                        break;
                     case 2: /* DATE YYYYMMDD */
-                        fprintf(out, "snprintf(_dt_buf, sizeof(_dt_buf), \"%%04d%%02d%%02d\", _tm->tm_year + 1900, _tm->tm_mon + 1, _tm->tm_mday);\n");
-                        break;
                     case 3: /* TIME (HHMMSScc) */
-                        fprintf(out, "snprintf(_dt_buf, sizeof(_dt_buf), \"%%02d%%02d%%02d%%02d\", _tm->tm_hour, _tm->tm_min, _tm->tm_sec, (int)(_tv.tv_usec / 10000));\n");
+                    case 4: { /* DAY-OF-WEEK (1=ma .. 7=zo) */
+                        fprintf(out, "struct timeval _tv; gettimeofday(&_tv, NULL); struct tm *_tm = localtime(&_tv.tv_sec); ");
+                        if (node->data.accept_dt.dt_type == 1) {
+                            fprintf(out, "snprintf(_dt_buf, sizeof(_dt_buf), \"%%02d%%02d%%02d\", _tm->tm_year %% 100, _tm->tm_mon + 1, _tm->tm_mday);\n");
+                        } else if (node->data.accept_dt.dt_type == 2) {
+                            fprintf(out, "snprintf(_dt_buf, sizeof(_dt_buf), \"%%04d%%02d%%02d\", _tm->tm_year + 1900, _tm->tm_mon + 1, _tm->tm_mday);\n");
+                        } else if (node->data.accept_dt.dt_type == 3) {
+                            fprintf(out, "snprintf(_dt_buf, sizeof(_dt_buf), \"%%02d%%02d%%02d%%02d\", _tm->tm_hour, _tm->tm_min, _tm->tm_sec, (int)(_tv.tv_usec / 10000));\n");
+                        } else {
+                            fprintf(out, "snprintf(_dt_buf, sizeof(_dt_buf), \"%%d\", _tm->tm_wday == 0 ? 7 : _tm->tm_wday);\n");
+                        }
                         break;
-                    case 4: /* DAY-OF-WEEK (1=ma .. 7=zo) */
-                        fprintf(out, "snprintf(_dt_buf, sizeof(_dt_buf), \"%%d\", _tm->tm_wday == 0 ? 7 : _tm->tm_wday);\n");
+                    }
+                    case 5: { /* COMMAND-LINE */
+                        fprintf(out, "_dt_buf[0] = '\\0'; FILE *_cmdf = fopen(\"/proc/self/cmdline\", \"rb\"); if (_cmdf) { char _raw[512]; size_t _n = fread(_raw, 1, sizeof(_raw) - 1, _cmdf); fclose(_cmdf); size_t _p = 0; while (_p < _n && _raw[_p] != '\\0') _p++; _p++; size_t _out_i = 0; while (_p < _n && _out_i < sizeof(_dt_buf) - 1) { _dt_buf[_out_i++] = (_raw[_p] == '\\0') ? ' ' : _raw[_p]; _p++; } _dt_buf[_out_i] = '\\0'; }\n");
                         break;
+                    }
                 }
 
                 print_indent(out, indent + 1);
@@ -2050,6 +2068,11 @@ static void gen_condition(Condition *cond, FILE *out) {
         fprintf(out, ")");
         return;
     }
+    if (cond->left_expr != NULL) {
+        gen_expr(cond->left_expr, out, 0);
+        fprintf(out, " %s %lldLL", cond->op, (long long)cond->right_num);
+        return;
+    }
 
     Symbol *left_sym = find_symbol(cond->left_ref.name);
     if (!left_sym) {
@@ -2100,10 +2123,13 @@ static void gen_condition(Condition *cond, FILE *out) {
             exit(1);
         }
     } else {
-        char left_str_expr[512];
+char left_str_expr[512];
         format_str_source(cond->left_ref, left_str_expr, sizeof(left_str_expr));
 
-        if (cond->right_type == OP_STR) {
+        if (cond->right_type == OP_NUMERIC || cond->right_type == OP_NOT_NUMERIC) {
+            fprintf(out, "({ const char *_s = %s; int _ok = (_s[0] != '\\0'); for (int _i = 0; _s[_i] != '\\0'; _i++) { if (_s[_i] < '0' || _s[_i] > '9') { _ok = 0; break; } } %s_ok; })",
+                    left_str_expr, (cond->right_type == OP_NOT_NUMERIC) ? "!" : "");
+        } else if (cond->right_type == OP_STR) {
             fprintf(out, "strcmp(%s, %s) %s 0", left_str_expr, cond->right_str, cond->op);
         } else if (cond->right_type == OP_VAR) {
             Symbol *right_sym = find_symbol(cond->right_ref.name);

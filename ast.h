@@ -109,13 +109,16 @@ typedef enum {
     OP_NUM,
     OP_DEC,
     OP_STR,
-    OP_VAR
+    OP_VAR,
+    OP_NUMERIC,
+    OP_NOT_NUMERIC
 } OperandType;
 
 typedef struct Condition {
     CondType type;
     /* Voor COND_SIMPLE */
     VarRef left_ref;
+    ExprNode *left_expr; /* Optioneel: voor expressies zoals LENGTH OF ... */
     char op[4];          /* "==", ">", "<", ">=", "<=", "!=" */
     OperandType right_type;
     int right_num;
@@ -303,7 +306,7 @@ typedef struct ASTNode {
         } inspect_replace;
         struct {
             VarRef target;
-            int dt_type;    /* 1 = DATE (YYMMDD), 2 = DATE YYYYMMDD, 3 = TIME (HHMMSScc), 4 = DAY-OF-WEEK */
+            int dt_type;    /* 1=DATE, 2=YYYYMMDD, 3=TIME, 4=DAY-OF-WEEK, 5=COMMAND-LINE */
         } accept_dt;
         struct {
             char table_name[64];
