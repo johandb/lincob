@@ -4,3 +4,4 @@ lincob-bin
 cobol.tab.*
 lex.yy.c 
 *.gen.c
+pace/
