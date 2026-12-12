@@ -3,36 +3,7 @@
 
 #include <stdio.h>
 
-/* 1. Variabele-referentie (met optionele array-index voor OCCURS) */
-typedef struct {
-    char name[64];
-    char idx_var[64];
-    int idx_num;
-} VarRef;
-
-/* 2. Expressie-types en struct voor COMPUTE */
-typedef enum {
-    EXPR_NUM,
-    EXPR_DEC,
-    EXPR_VAR,
-    EXPR_BINOP
-} ExprType;
-
-typedef struct ExprNode {
-    ExprType type;
-    union {
-        int num;
-        char *dec_str;
-        VarRef var_ref;
-        struct {
-            char op;
-            struct ExprNode *left;
-            struct ExprNode *right;
-        } binop;
-    } data;
-} ExprNode;
-
-/* 3. Statement-types voor de AST */
+/* Statement-types voor de AST */
 typedef enum {
     NODE_DISPLAY_STR,
     NODE_DISPLAY_VAR,
@@ -71,6 +42,7 @@ typedef enum {
     NODE_DELETE_INDEXED,
     NODE_READ_RANDOM,
     NODE_READ_NEXT,
+    NODE_READ_PREVIOUS,
     NODE_START_INDEXED,
     NODE_STRING,
     NODE_UNSTRING,
@@ -80,9 +52,53 @@ typedef enum {
     NODE_EXIT_PROGRAM,
     NODE_ACCEPT_DATETIME,
     NODE_SEARCH,
+    NODE_MOVE_FUNC,
+    NODE_MOVE_LOW_HIGH,
 } NodeType;
 
-/* 4. Voorwaarden voor IF, PERFORM UNTIL en EVALUATE */
+/* Variabele-referentie (met optionele array-index voor OCCURS) */
+typedef struct {
+    char name[64];
+    char idx_var[64];
+    int idx_num;
+    int has_refmod;         /* 1 als (start:lengte) is gebruikt */
+    int refmod_start_num;   /* Vaste startpositie (1-gebaseerd) */
+    char refmod_start_var[64];
+    int refmod_len_num;     /* Vaste lengte (-1 als weggelaten, bijv. VAR(3:)) */
+    char refmod_len_var[64];
+} VarRef;
+
+/* Expressie-types en struct voor COMPUTE */
+typedef enum {
+    EXPR_NUM,
+    EXPR_DEC,
+    EXPR_VAR,
+    EXPR_BINOP,
+    EXPR_FUNC_LEN,
+    EXPR_FUNC_NUMVAL
+} ExprType;
+
+typedef struct ExprNode {
+    ExprType type;
+    union {
+        int num;
+        char *dec_str;
+        VarRef var_ref;
+        struct {
+            char op;
+            struct ExprNode *left;
+            struct ExprNode *right;
+        } binop;
+        struct {
+            int is_lit;     /* 0 = VarRef, 1 = STRING_LITERAL, 2 = geneste FuncCall */
+            char *lit_str;
+            VarRef var_ref;
+            struct FuncCall *inner_func;
+        } func_arg;        
+    } data;
+} ExprNode;
+
+/* Voorwaarden voor IF, PERFORM UNTIL en EVALUATE */
 typedef enum {
     COND_SIMPLE,
     COND_AND,
@@ -93,13 +109,16 @@ typedef enum {
     OP_NUM,
     OP_DEC,
     OP_STR,
-    OP_VAR
+    OP_VAR,
+    OP_NUMERIC,
+    OP_NOT_NUMERIC
 } OperandType;
 
 typedef struct Condition {
     CondType type;
     /* Voor COND_SIMPLE */
     VarRef left_ref;
+    ExprNode *left_expr; /* Optioneel: voor expressies zoals LENGTH OF ... */
     char op[4];          /* "==", ">", "<", ">=", "<=", "!=" */
     OperandType right_type;
     int right_num;
@@ -124,10 +143,20 @@ typedef struct WhenBranch {
     struct WhenBranch *next;
 } WhenBranch;
 
+typedef struct FuncCall {
+    char func_name[64];
+    int has_arg;
+    int arg_is_lit;         /* 0 = VarRef, 1 = STRING_LITERAL, 2 = geneste FuncCall */
+    char *arg_str;
+    VarRef arg_ref;
+    struct FuncCall *inner_func;
+} FuncCall;
+
 typedef struct StringPart {
-    int is_literal;         /* 1 = STRING_LITERAL, 0 = VarRef */
+    int is_literal;         /* 1 = STRING_LITERAL, 0 = VarRef, 2 = FuncCall */
     char *literal_str;
     VarRef var_ref;
+    FuncCall func_call;
     int delim_type;         /* 0 = SIZE, 1 = SPACE, 2 = LITERAL */
     char *delim_str;
     struct StringPart *next;
@@ -149,9 +178,10 @@ typedef struct CallArg {
 } CallArg;
 
 typedef struct DisplayItem {
-    int is_literal;         /* 1 = string literal, 0 = var_ref */
+    int is_literal;         /* 1 = string literal, 0 = var_ref, 2 = func_call */
     char *str_val;
     VarRef var_ref;
+    FuncCall func_call;
     struct DisplayItem *next;
 } DisplayItem;
 
@@ -217,6 +247,7 @@ typedef struct ASTNode {
         struct { char file_name[64]; } close_file;
         struct {
             char target_name[64];
+            char key_name[64];
             struct ASTNode *invalid_branch;
             struct ASTNode *not_invalid_branch;
         } idx_io;
@@ -275,19 +306,28 @@ typedef struct ASTNode {
         } inspect_replace;
         struct {
             VarRef target;
-            int dt_type;    /* 1 = DATE (YYMMDD), 2 = DATE YYYYMMDD, 3 = TIME (HHMMSScc), 4 = DAY-OF-WEEK */
+            int dt_type;    /* 1=DATE, 2=YYYYMMDD, 3=TIME, 4=DAY-OF-WEEK, 5=COMMAND-LINE */
         } accept_dt;
         struct {
             char table_name[64];
             struct ASTNode *at_end_branch;
             WhenBranch *when_branches;
         } search_stmt;
+        struct { 
+            FuncCall func; 
+            VarRef dest; 
+        } move_func;
+        struct {
+            VarRef target;
+            int is_high;    /* 0 = LOW-VALUES (0x00), 1 = HIGH-VALUES (0xFF) */
+        } move_low_high;        
     } data;
 } ASTNode;
 
 /* 7. Hulpfuncties en AST-constructie */
 long long parse_scaled_decimal(const char *dec_str, int target_scale);
 VarRef make_var_ref(const char *name, const char *idx_var, int idx_num);
+VarRef make_var_ref_mod(const char *name, const char *start_arg, const char *len_arg);
 
 ExprNode* new_expr_num(int num);
 ExprNode* new_expr_dec(char *dec_str);
@@ -340,12 +380,16 @@ ASTNode* new_rewrite_indexed(const char *record_var, ASTNode *invalid_b, ASTNode
 ASTNode* new_delete_indexed(const char *file_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
 ASTNode* new_read_random(const char *file_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
 ASTNode* new_read_next(const char *file_name, ASTNode *at_end_b, ASTNode *not_at_end_b);
+ASTNode* new_read_previous(const char *file_name, ASTNode *at_end_b, ASTNode *not_at_end_b);
 ASTNode* new_start_indexed(const char *file_name, int op, const char *key_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
+ASTNode* new_read_random_key(const char *file_name, const char *key_name, ASTNode *invalid_b, ASTNode *not_invalid_b);
 
 void generate_c_code(ASTNode *root, FILE *out);
 
 StringPart* new_string_part_lit(char *lit, int delim_type, char *delim_str);
 StringPart* new_string_part_var(VarRef ref, int delim_type, char *delim_str);
+StringPart* new_string_part_func(FuncCall func, int delim_type, char *delim_str);
+
 StringPart* append_string_part(StringPart *list, StringPart *part);
 ASTNode* new_string_stmt(StringPart *parts, VarRef dest);
 
@@ -377,5 +421,18 @@ ASTNode* new_perform_times_inline(int is_var, int count_num, VarRef count_var, A
 ASTNode* new_perform_times_para(const char *para_name, int is_var, int count_num, VarRef count_var);
 
 ASTNode* new_search(const char *table_name, ASTNode *at_end_b, WhenBranch *when_branches);
+
+ASTNode* new_move_func(FuncCall func, VarRef dest);
+DisplayItem* new_display_item_func(FuncCall func);
+
+ExprNode* new_expr_func_len(int is_lit, char *lit_str, VarRef ref, FuncCall *inner);
+ExprNode* new_expr_func_numval(int is_lit, char *lit_str, VarRef ref, FuncCall *inner);
+FuncCall make_func_call(const char *name, int has_arg, int arg_is_lit, char *arg_str, VarRef arg_ref, FuncCall *inner);
+FuncCall* alloc_func_call(FuncCall fc);
+ASTNode* new_move_func(FuncCall func, VarRef dest);
+DisplayItem* new_display_item_func(FuncCall func);
+
+ASTNode* new_move_low_high(VarRef target, int is_high);
+
 
 #endif

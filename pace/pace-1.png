@@ -1,0 +1,8 @@
+#!/bin/bash
+
+NR=1
+for i in *
+do
+	mv $i pace-$NR.png
+	NR=$((NR +1))
+done

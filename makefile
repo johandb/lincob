@@ -34,6 +34,6 @@ install: all
 	install -m 755 $(WRAPPER) $(PREFIX)/$(WRAPPER)
 
 clean:
-	rm -f $(TARGET) $(OBJS) $(RUNTIME_OBJS) cobol.tab.c cobol.tab.h lex.yy.c output.c *.gen.c
+	rm -f $(TARGET) $(OBJS) $(RUNTIME_OBJS) cobol.tab.c cobol.tab.h lex.yy.c output.c *.gen.c screen_editor crud_gen
 
 .PHONY: all install clean

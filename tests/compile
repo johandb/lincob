@@ -1,0 +1,6 @@
+#!/bin/bash
+
+echo "Compiling $1 ..."
+../lincob $1
+
+exit 0

@@ -6,13 +6,27 @@
 %}
 
 %option caseless noyywrap nounput noinput yylineno
+%x ID_COMMENT
 
 %%
+"AUTHOR"            { BEGIN(ID_COMMENT); return AUTHOR_KW; }
+"INSTALLATION"      { BEGIN(ID_COMMENT); return INSTALLATION_KW; }
+"DATE-WRITTEN"      { BEGIN(ID_COMMENT); return DATE_WRITTEN_KW; }
+"DATE-COMPILED"     { BEGIN(ID_COMMENT); return DATE_COMPILED_KW; }
+<ID_COMMENT>[^\.\n]+ { /* Negeer vrije metadata-tekst */ }
+<ID_COMMENT>\n      { /* Houd regelnummers synchroon */ }
+<ID_COMMENT>"."     { BEGIN(INITIAL); return DOT; }
+
+"CONFIGURATION"     { return CONFIGURATION; }
+"SOURCE-COMPUTER"   { return SOURCE_COMPUTER; }
+"OBJECT-COMPUTER"   { return OBJECT_COMPUTER; }
+
 "SCREEN"            { return SCREEN; }
 "BLANK"             { return BLANK; }
 "COLUMN"|"COL"      { return COLUMN; }
 "USING"             { return USING; }
 "ACCEPT"            { return ACCEPT; }
+"COMMAND-LINE"      { return COMMAND_LINE_KW; }
 "FOREGROUND-COLOR"  { return FOREGROUND_COLOR; }
 "BACKGROUND-COLOR"  { return BACKGROUND_COLOR; }
 "REVERSE-VIDEO"     { return REVERSE_VIDEO; }
@@ -20,6 +34,10 @@
 "HLINE"             { return HLINE; }    
 "WIDTH"             { return WIDTH; }
 "HEIGHT"            { return HEIGHT; }
+"HIGHLIGHT"         { return HIGHLIGHT; }
+"BLINK"             { return BLINK; }
+"SECURE"            { return SECURE; }
+"AUTO"|"AUTO-SKIP"  { return AUTO_SKIP; }
 
 "ENVIRONMENT"       { return ENVIRONMENT; }
 "INPUT-OUTPUT"      { return INPUT_OUTPUT; }
@@ -53,7 +71,10 @@
 "STATUS"            { return STATUS; }
 "I-O"               { return I_O; }
 "INVALID"           { return INVALID; }
+"ALTERNATE"         { return ALTERNATE; }
+"DUPLICATES"        { return DUPLICATES; }
 "NEXT"              { return NEXT; }
+"PREVIOUS"          { return PREVIOUS; }
 "REWRITE"           { return REWRITE; }
 "DELETE"            { return DELETE; }
 "START"             { return START; }
@@ -74,6 +95,7 @@
 "DISPLAY"           { return DISPLAY; }
 "WITH"              { return WITH; }
 "NO"                { return NO; }
+"CONTINUE"          { return CONTINUE_KW; }
 "ADVANCING"         { return ADVANCING; }
 "MOVE"              { return MOVE; }
 "INITIALIZE"        { return INITIALIZE; }
@@ -139,6 +161,7 @@
 "CONTENT"           { return CONTENT; }
 "EXIT"              { return EXIT_KW; }
 "PROGRAM"           { return PROGRAM_KW; }
+"PARAGRAPH"         { return PARAGRAPH_KW; }
 "GOBACK"            { return GOBACK; }
 
 "STRING"            { return STRING_KW; }
@@ -147,6 +170,10 @@
 "SIZE"              { return SIZE_KW; }
 "END-STRING"        { return END_STRING; }
 "END-UNSTRING"      { return END_UNSTRING; }
+
+"FUNCTION"          { return FUNCTION_KW; }
+"LENGTH"            { return LENGTH_KW; }
+"OF"                { /* Optioneel koppelwoord, mag genegeerd worden */ }
 
 ">="                { return GE; }
 "<="                { return LE; }
@@ -165,9 +192,17 @@
 "/"                 { return DIV; }
 "("                 { return LPAREN; }
 ")"                 { return RPAREN; }
+":"                 { return COLON; }
 
 "SPACES"|"SPACE"            { return SPACES_KW; }
 "ZEROS"|"ZEROES"|"ZERO"     { return ZEROS_KW; }
+"NUMERIC"                   { return NUMERIC_KW; }
+"QUOTE"|"QUOTES"            { yylval.str = strdup("\"\\\"\""); return STRING_LITERAL; }
+"LOW-VALUE"     |
+"LOW-VALUES"    { return LOW_VALUES; }
+"HIGH-VALUE"    |
+"HIGH-VALUES"   { return HIGH_VALUES; }
+
 
 S?[9XZ](\([0-9]+\)|[9XZ])*(\.[9Z](\([0-9]+\)|[9Z])*)?(V9(\([0-9]+\)|9*))? { 
     yylval.str = strdup(yytext); 

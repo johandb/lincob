@@ -94,6 +94,8 @@ void format_var_ref(const char *var_name, const char *idx_var, int idx_num, char
         snprintf(out_buf, 128, "%.127s", var_name);
         return;
     }
+
+    char idx_part[72] = "";
     if (idx_var && idx_var[0] != '\0') {
         Symbol *idx_s = find_symbol(idx_var);
         char idx_expr[64];
@@ -102,9 +104,24 @@ void format_var_ref(const char *var_name, const char *idx_var, int idx_num, char
         } else {
             snprintf(idx_expr, sizeof(idx_expr), "%s", idx_var);
         }
-        snprintf(out_buf, 128, "%.58s[(%.58s) - 1]", s->c_name, idx_expr);
+        snprintf(idx_part, sizeof(idx_part), "[(%.58s) - 1]", idx_expr);
     } else if (idx_num > 0) {
-        snprintf(out_buf, 128, "%.63s[%d]", s->c_name, idx_num - 1);
+        snprintf(idx_part, sizeof(idx_part), "[%d]", idx_num - 1);
+    }
+
+    /* Controleer of een ouder-groep een OCCURS heeft (bijv. 05 REGEL OCCURS 10 -> 10 VELD) */
+    if (s->occurs == 0 && s->parent_record[0] != '\0') {
+        Symbol *p = find_symbol(s->parent_record);
+        if (p && p->occurs > 0) {
+            char leaf_c[64];
+            to_c_name(s->cobol_name, leaf_c);
+            snprintf(out_buf, 128, "%.60s%.32s.%.32s", p->c_name, idx_part, leaf_c);
+            return;
+        }
+    }
+
+    if (idx_part[0] != '\0') {
+        snprintf(out_buf, 128, "%.60s%.64s", s->c_name, idx_part);
     } else {
         if (s->type == TYPE_NUM && s->is_linkage) {
             snprintf(out_buf, 128, "(*%s)", s->c_name);
@@ -114,7 +131,7 @@ void format_var_ref(const char *var_name, const char *idx_var, int idx_num, char
     }
 }
 
-void add_file(const char *file_name, const char *filename_str) {
+void add_file(const char *file_name, const char *filename_str, int is_var) {
     if (file_count >= 32) {
         fprintf(stderr, "Fout: Te veel bestanden gedeclareerd\n");
         exit(1);
@@ -133,7 +150,9 @@ void add_file(const char *file_name, const char *filename_str) {
     filetab[file_count].is_indexed = 0;
     filetab[file_count].access_mode = 0;
     filetab[file_count].key_name[0] = '\0';
+    filetab[file_count].alt_key_count = 0;
     filetab[file_count].status_name[0] = '\0';
+    filetab[file_count].filename_is_var = is_var;
 
     file_count++;
 }
@@ -174,10 +193,9 @@ void set_symbol_parent(const char *child_name, const char *parent_name) {
         child->parent_record[63] = '\0';
         parent->is_group = 1;
 
-        char p_c[64], c_c[64];
-        to_c_name(parent->cobol_name, p_c);
+        char c_c[64];
         to_c_name(child->cobol_name, c_c);
-        snprintf(child->c_name, 64, "%.30s.%.30s", p_c, c_c);
+        snprintf(child->c_name, 64, "%.31s.%.31s", parent->c_name, c_c);
     }
 }
 
@@ -330,3 +348,21 @@ void set_symbol_index_var(const char *name, const char *idx_name) {
     }
 }
 
+void add_file_alt_key(const char *file_name, const char *key_name, int allow_duplicates) {
+    FileEntry *f = find_file(file_name);
+    if (!f || f->alt_key_count >= MAX_FILE_ALT_KEYS) return;
+    int idx = f->alt_key_count++;
+    strncpy(f->alt_keys[idx].key_name, key_name, 63);
+    f->alt_keys[idx].key_name[63] = '\0';
+    f->alt_keys[idx].allow_duplicates = allow_duplicates;
+}
+
+int find_file_alt_key_index(FileEntry *f, const char *key_name) {
+    if (!f || !key_name || key_name[0] == '\0') return -1;
+    for (int i = 0; i < f->alt_key_count; i++) {
+        if (strcasecmp(f->alt_keys[i].key_name, key_name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
