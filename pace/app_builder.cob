@@ -152,6 +152,7 @@
              TO WS-MSG.
            DISPLAY SCR-BUILDER.
            ACCEPT SCR-PAUSE.
+           MOVE SPACES TO WS-MSG.
            EXIT PROGRAM.
 
        INIT-DATA.
@@ -576,9 +577,11 @@
            MOVE "       01  WS-CNT            PIC 9(02) VALUE 0."
              TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
-           MOVE "       01  WS-CALL-KEY        PIC X(20) VALUE SPACES."           
-             TO WS-LINE-BUF.
-           PERFORM WRITE-LINE.
+           IF WS-CHILD-TABLE NOT = SPACES
+              MOVE "       01  WS-CALL-KEY        PIC X(20) VALUE SPACES."
+                TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+           END-IF.
            MOVE "       01  WS-FILTER-KEY     PIC X(20) VALUE SPACES."
              TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
@@ -805,10 +808,12 @@
            PERFORM WRITE-LINE.
            MOVE "       PROCEDURE DIVISION USING LS-FILTER-KEY." TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
-           MOVE "       MAIN-LOGIC." TO WS-LINE-BUF.
-           PERFORM WRITE-LINE.
            MOVE "           MOVE LS-FILTER-KEY TO WS-FILTER-KEY."
               TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           MOVE "           PERFORM MAIN-LOGIC." TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           MOVE "       MAIN-LOGIC." TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
            MOVE "           OPEN I-O DATA-FILE." TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
@@ -958,9 +963,12 @@
                     DELIMITED BY SIZE INTO WS-LINE-BUF
                  END-STRING
               ELSE
-                 STRING "              MOVE WS-FILTER-KEY TO REC-"
-                        FUNCTION TRIM(WT-NAME(WS-FK-IDX))
-                    DELIMITED BY SIZE INTO WS-LINE-BUF
+                 MOVE WT-LEN(WS-FK-IDX) TO WS-TMP-NUM
+                 PERFORM FMT-3DIG
+                 STRING "              MOVE WS-FILTER-KEY(1:"
+                     WS-FMT-OUT ") TO REC-"
+                     FUNCTION TRIM(WT-NAME(WS-FK-IDX))
+                     DELIMITED BY SIZE INTO WS-LINE-BUF
                  END-STRING
               END-IF
               PERFORM WRITE-LINE
@@ -1125,9 +1133,11 @@
                     DELIMITED BY SIZE INTO WS-LINE-BUF
                  END-STRING
               ELSE
+                 MOVE WT-LEN(WS-FK-IDX) TO WS-TMP-NUM
+                 PERFORM FMT-3DIG
                  STRING "                       AND REC-"
                         FUNCTION TRIM(WT-NAME(WS-FK-IDX))
-                        " NOT = WS-FILTER-KEY"
+                        " NOT = WS-FILTER-KEY(1:" WS-FMT-OUT ")"
                     DELIMITED BY SIZE INTO WS-LINE-BUF
                  END-STRING
               END-IF
@@ -1194,9 +1204,12 @@
                        DELIMITED BY SIZE INTO WS-LINE-BUF
                     END-STRING
                  ELSE
-                    STRING "              MOVE WS-FILTER-KEY TO SCR-"
-                           FUNCTION TRIM(WT-NAME(WS-IDX))
-                       DELIMITED BY SIZE INTO WS-LINE-BUF
+                    MOVE WT-LEN(WS-IDX) TO WS-TMP-NUM
+                    PERFORM FMT-3DIG
+                    STRING "              MOVE WS-FILTER-KEY(1:"
+                        WS-FMT-OUT ") TO SCR-"
+                        FUNCTION TRIM(WT-NAME(WS-IDX))
+                        DELIMITED BY SIZE INTO WS-LINE-BUF
                     END-STRING
                  END-IF
                  PERFORM WRITE-LINE
