@@ -90,6 +90,7 @@
        01  WS-REF-F-CNT              PIC 9(02) VALUE 0.
        01  WS-HAS-REF                PIC 9(01) VALUE 0.
        01  WS-CHILD-TABLE            PIC X(12) VALUE SPACES.
+       01  WS-EDIT-MODE              PIC 9(01) VALUE 0.
 
        LINKAGE SECTION.
        01  LS-ACT-DB                 PIC X(8).
@@ -702,74 +703,12 @@
              TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
 
-           MOVE "       01  SCR-EDIT." TO WS-LINE-BUF.
-           PERFORM WRITE-LINE.
-           MOVE "           05 BLANK SCREEN." TO WS-LINE-BUF.
-           PERFORM WRITE-LINE.
-
-           STRING "           05 LINE 01 COLUMN 01 VALUE " WS-Q
-                  " MUTATIE SCHERM: " FUNCTION TRIM(WS-ACT-TABLE)
-                  " " WS-Q
-              DELIMITED BY SIZE INTO WS-LINE-BUF
-           END-STRING.
-           PERFORM WRITE-LINE.
-           MOVE "              REVERSE-VIDEO." TO WS-LINE-BUF.
-           PERFORM WRITE-LINE.
-           MOVE 4 TO WS-ROW-NUM.
-           PERFORM VARYING WS-IDX FROM 1 BY 1 UNTIL WS-IDX > WS-FLD-CNT
-              IF WS-ROW-NUM <= 19
-                 MOVE WS-ROW-NUM TO WS-TMP-NUM
-                 PERFORM FMT-2DIG
-                 MOVE WS-FMT-OUT(1:2) TO WS-ROW-STR
-                 STRING "           05 LINE " WS-ROW-STR
-                        " COLUMN 02 VALUE " WS-Q
-                        WT-NAME(WS-IDX) " : " WS-Q "."
-                    DELIMITED BY SIZE INTO WS-LINE-BUF
-                 END-STRING
-                 PERFORM WRITE-LINE
-                 IF WT-TYPE(WS-IDX) = "9"
-                    STRING "           05 LINE " WS-ROW-STR
-                           " COLUMN 20 PIC "
-                           FUNCTION TRIM(WT-SCR-PIC(WS-IDX))
-                           " USING SCR-"
-                           FUNCTION TRIM(WT-NAME(WS-IDX))
-                       DELIMITED BY SIZE INTO WS-LINE-BUF
-                    END-STRING
-                    PERFORM WRITE-LINE
-                    MOVE "              BLANK WHEN ZERO"
-                      TO WS-LINE-BUF
-                    PERFORM WRITE-LINE
-                    MOVE "              BACKGROUND-COLOR 7 FOREGROUND-COLOR 0."
-                      TO WS-LINE-BUF
-                 ELSE
-                    STRING "           05 LINE " WS-ROW-STR
-                           " COLUMN 20 PIC "
-                           FUNCTION TRIM(WT-SCR-PIC(WS-IDX))
-                           " USING SCR-"
-                           FUNCTION TRIM(WT-NAME(WS-IDX))
-                       DELIMITED BY SIZE INTO WS-LINE-BUF
-                    END-STRING
-                    PERFORM WRITE-LINE
-                    MOVE "              BACKGROUND-COLOR 7 FOREGROUND-COLOR 0."
-                      TO WS-LINE-BUF
-                 END-IF
-                 PERFORM WRITE-LINE
-                 ADD 1 TO WS-ROW-NUM
-              END-IF
-           END-PERFORM.
-           MOVE "           05 LINE 21 COLUMN 02 VALUE"
-             TO WS-LINE-BUF.
-           PERFORM WRITE-LINE.
-           STRING "              " WS-Q
-                  "ENTER=Opslaan   ESC=Annuleren" WS-Q "."
-              DELIMITED BY SIZE INTO WS-LINE-BUF
-           END-STRING.
-           PERFORM WRITE-LINE.
-           MOVE "           05 LINE 23 COLUMN 02 PIC X(76) FROM WS-MSG"
-             TO WS-LINE-BUF.
-           PERFORM WRITE-LINE.
-           MOVE "              HIGHLIGHT." TO WS-LINE-BUF.
-           PERFORM WRITE-LINE.
+           MOVE 0 TO WS-EDIT-MODE.
+           PERFORM GEN-ONE-EDIT-SCR.
+           IF WS-FK-IDX > 0
+              MOVE 1 TO WS-EDIT-MODE
+              PERFORM GEN-ONE-EDIT-SCR
+           END-IF.
 
            MOVE "       01  SCR-CONFIRM." TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
@@ -1223,10 +1162,30 @@
               DELIMITED BY SIZE INTO WS-LINE-BUF
            END-STRING.
            PERFORM WRITE-LINE.
-           MOVE "           DISPLAY SCR-EDIT." TO WS-LINE-BUF.
-           PERFORM WRITE-LINE.
-           MOVE "           ACCEPT SCR-EDIT." TO WS-LINE-BUF.
-           PERFORM WRITE-LINE.
+           IF WS-FK-IDX > 0
+              MOVE "           IF WS-FILTER-KEY NOT = SPACES"
+                TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              DISPLAY SCR-EDIT-FILTERED"
+                TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              ACCEPT SCR-EDIT-FILTERED"
+                TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "           ELSE" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              DISPLAY SCR-EDIT" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              ACCEPT SCR-EDIT" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "           END-IF." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+           ELSE
+              MOVE "           DISPLAY SCR-EDIT." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "           ACCEPT SCR-EDIT." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+           END-IF.
            
            MOVE "           IF WS-CRT-STATUS NOT = 2005" TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
@@ -1326,10 +1285,30 @@
               DELIMITED BY SIZE INTO WS-LINE-BUF
            END-STRING.
            PERFORM WRITE-LINE.
-           MOVE "           DISPLAY SCR-EDIT." TO WS-LINE-BUF.
-           PERFORM WRITE-LINE.
-           MOVE "           ACCEPT SCR-EDIT." TO WS-LINE-BUF.
-           PERFORM WRITE-LINE.
+           IF WS-FK-IDX > 0
+              MOVE "           IF WS-FILTER-KEY NOT = SPACES"
+                TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              DISPLAY SCR-EDIT-FILTERED"
+                TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              ACCEPT SCR-EDIT-FILTERED"
+                TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "           ELSE" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              DISPLAY SCR-EDIT" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "              ACCEPT SCR-EDIT" TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "           END-IF." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+           ELSE
+              MOVE "           DISPLAY SCR-EDIT." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+              MOVE "           ACCEPT SCR-EDIT." TO WS-LINE-BUF
+              PERFORM WRITE-LINE
+           END-IF.
            
            MOVE "           IF WS-CRT-STATUS NOT = 2005" TO WS-LINE-BUF.
            PERFORM WRITE-LINE.
@@ -1539,3 +1518,88 @@
               PERFORM WRITE-LINE
            END-IF.
      
+       GEN-ONE-EDIT-SCR.
+           IF WS-EDIT-MODE = 0
+              MOVE "       01  SCR-EDIT." TO WS-LINE-BUF
+           ELSE
+              MOVE "       01  SCR-EDIT-FILTERED." TO WS-LINE-BUF
+           END-IF.
+           PERFORM WRITE-LINE.
+           MOVE "           05 BLANK SCREEN." TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+
+           STRING "           05 LINE 01 COLUMN 01 VALUE " WS-Q
+                  " MUTATIE SCHERM: " FUNCTION TRIM(WS-ACT-TABLE)
+                  " " WS-Q
+              DELIMITED BY SIZE INTO WS-LINE-BUF
+           END-STRING.
+           PERFORM WRITE-LINE.
+           MOVE "              REVERSE-VIDEO." TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           MOVE 4 TO WS-ROW-NUM.
+           PERFORM VARYING WS-IDX FROM 1 BY 1 UNTIL WS-IDX > WS-FLD-CNT
+              IF WS-ROW-NUM <= 19
+                 MOVE WS-ROW-NUM TO WS-TMP-NUM
+                 PERFORM FMT-2DIG
+                 MOVE WS-FMT-OUT(1:2) TO WS-ROW-STR
+                 STRING "           05 LINE " WS-ROW-STR
+                        " COLUMN 02 VALUE " WS-Q
+                        WT-NAME(WS-IDX) " : " WS-Q "."
+                    DELIMITED BY SIZE INTO WS-LINE-BUF
+                 END-STRING
+                 PERFORM WRITE-LINE
+                 IF WS-EDIT-MODE = 1 AND WT-REF(WS-IDX) NOT = SPACES
+                    STRING "           05 LINE " WS-ROW-STR
+                           " COLUMN 20 PIC "
+                           FUNCTION TRIM(WT-SCR-PIC(WS-IDX))
+                           " FROM SCR-"
+                           FUNCTION TRIM(WT-NAME(WS-IDX))
+                           " HIGHLIGHT."
+                       DELIMITED BY SIZE INTO WS-LINE-BUF
+                    END-STRING
+                    PERFORM WRITE-LINE
+                 ELSE
+                    IF WT-TYPE(WS-IDX) = "9"
+                       STRING "           05 LINE " WS-ROW-STR
+                              " COLUMN 20 PIC "
+                              FUNCTION TRIM(WT-SCR-PIC(WS-IDX))
+                              " USING SCR-"
+                              FUNCTION TRIM(WT-NAME(WS-IDX))
+                          DELIMITED BY SIZE INTO WS-LINE-BUF
+                       END-STRING
+                       PERFORM WRITE-LINE
+                       MOVE "              BLANK WHEN ZERO"
+                         TO WS-LINE-BUF
+                       PERFORM WRITE-LINE
+                       MOVE "              BACKGROUND-COLOR 7 FOREGROUND-COLOR 0."
+                         TO WS-LINE-BUF
+                    ELSE
+                       STRING "           05 LINE " WS-ROW-STR
+                              " COLUMN 20 PIC "
+                              FUNCTION TRIM(WT-SCR-PIC(WS-IDX))
+                              " USING SCR-"
+                              FUNCTION TRIM(WT-NAME(WS-IDX))
+                          DELIMITED BY SIZE INTO WS-LINE-BUF
+                       END-STRING
+                       PERFORM WRITE-LINE
+                       MOVE "              BACKGROUND-COLOR 7 FOREGROUND-COLOR 0."
+                         TO WS-LINE-BUF
+                    END-IF
+                    PERFORM WRITE-LINE
+                 END-IF
+                 ADD 1 TO WS-ROW-NUM
+              END-IF
+           END-PERFORM.
+           MOVE "           05 LINE 21 COLUMN 02 VALUE"
+             TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           STRING "              " WS-Q
+                  "ENTER=Opslaan   ESC=Annuleren" WS-Q "."
+              DELIMITED BY SIZE INTO WS-LINE-BUF
+           END-STRING.
+           PERFORM WRITE-LINE.
+           MOVE "           05 LINE 23 COLUMN 02 PIC X(76) FROM WS-MSG"
+             TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
+           MOVE "              HIGHLIGHT." TO WS-LINE-BUF.
+           PERFORM WRITE-LINE.
